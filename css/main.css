@@ -78,6 +78,54 @@ img { max-width: 100%; height: auto; }
 }
 .pill:hover { border-color: #00f0ff; color: #00f0ff; box-shadow: 0 0 12px rgba(0, 240, 255, .35); text-decoration: none; }
 
+/* ---------- background switch ---------- */
+.bg-switch {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 10;
+    display: flex;
+    padding: 3px;
+    gap: 2px;
+    background: rgba(7, 8, 15, .85);
+    border: 1px solid #2c3150;
+    border-radius: 999px;
+    backdrop-filter: blur(6px);
+}
+.bg-switch button {
+    font: inherit;
+    font-size: .85rem;
+    color: #a9adc4;
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    padding: 7px 14px;
+    cursor: pointer;
+}
+.bg-switch button:hover { color: #fff; }
+.bg-switch button[aria-pressed="true"] { background: #00f0ff; color: #07080f; font-weight: 600; }
+.bg-switch button:focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; }
+.bg-hint {
+    position: fixed;
+    right: 16px;
+    bottom: 64px;
+    z-index: 10;
+    margin: 0;
+    max-width: min(320px, calc(100vw - 32px));
+    padding: 8px 12px;
+    font-size: .85rem;
+    line-height: 1.4;
+    color: #e4e6f0;
+    background: rgba(7, 8, 15, .85);
+    border: 1px solid #2c3150;
+    border-radius: 10px;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity .3s, transform .3s;
+    pointer-events: none;
+}
+.bg-hint.show { opacity: 1; transform: none; }
+
 /* ---------- Win95-style project windows ---------- */
 .win95 {
     max-width: 460px;
@@ -149,5 +197,7 @@ img { max-width: 100%; height: auto; }
     .win95 { max-width: none; margin: 32px 0; }
     .win95-body { justify-content: center; }
     .win95-icon { width: 76px; }
-    .site-footer { margin-top: 48px; }
+    .site-footer { margin-top: 48px; padding-bottom: 88px; }
+    .bg-switch { right: 50%; transform: translateX(50%); }
+    .bg-hint { right: 16px; left: 16px; max-width: none; text-align: center; }
 }
