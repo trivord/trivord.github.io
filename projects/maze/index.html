@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Maze — Tyler Rivord</title>
+<meta name="description" content="The classic Windows 95 3D Maze screensaver, rebuilt in the browser.">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
+  body.awake canvas { cursor: default; }
+  #ui {
+    position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px;
+    opacity: 0; transition: opacity .4s; pointer-events: none;
+    font: 12px "MS Sans Serif", Tahoma, Geneva, Verdana, sans-serif;
+  }
+  body.awake #ui { opacity: 1; pointer-events: auto; }
+  .btn {
+    background: #c0c0c0; color: #000; padding: 5px 14px; cursor: pointer;
+    border: 0; font: inherit; text-decoration: none;
+    box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  }
+  .btn:active { box-shadow: inset -1px -1px #fff, inset 1px 1px #0a0a0a, inset -2px -2px #dfdfdf, inset 2px 2px #808080; }
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+<div id="ui">
+  <button class="btn" id="newMaze">New maze</button>
+  <button class="btn" id="fs">Full screen</button>
+  <a class="btn" href="/">Exit (Esc)</a>
+</div>
+<script>
+(() => {
+  'use strict';
+  const TEX = 64;
+  const screen = document.getElementById('screen');
+  const sctx = screen.getContext('2d');
+  const buf = document.createElement('canvas');
+  const bctx = buf.getContext('2d');
+  let W = 320, H = 240, img, pix, zbuf;
+
+  // ---------- textures (procedural, packed ABGR for little-endian Uint32) ----------
+  const pack = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0;
+  const clamp = v => v < 0 ? 0 : v > 255 ? 255 : v | 0;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function makeTex(fn) {
+    const t = new Uint32Array(TEX * TEX);
+    for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) t[y * TEX + x] = fn(x, y);
+    return t;
+  }
+
+  function brickTex() {
+    const tints = Array.from({ length: 16 }, () => rnd(0.8, 1.15));
+    return makeTex((x, y) => {
+      const row = y >> 4, yy = y & 15, off = (row & 1) ? 16 : 0, xs = (x + off) & 63, xx = xs & 31;
+      const n = rnd(-14, 14);
+      if (yy < 2 || xx < 2) return pack(clamp(170 + n), clamp(162 + n), clamp(150 + n));
+      const t = tints[row * 2 + (xs >> 5)];
+      let shade = (yy === 2 || xx === 2) ? 1.15 : (yy === 15 || xx === 31) ? 0.8 : 1;
+      return pack(clamp((150 * t + n) * shade), clamp((52 * t + n * 0.5) * shade), clamp((38 * t + n * 0.4) * shade));
+    });
+  }
+  const floorTex = makeTex(() => { const n = rnd(-18, 18); return pack(clamp(78 + n), clamp(80 + n), clamp(88 + n)); });
+  const ceilTex = makeTex((x, y) => {
+    if ((x & 31) === 0 || (y & 31) === 0) return pack(140, 140, 132);
+    const n = rnd(-8, 8); return pack(clamp(205 + n), clamp(204 + n), clamp(194 + n));
+  });
+  const wallTex = brickTex();
+
+  function canvasTex(draw) {
+    const c = document.createElement('canvas'); c.width = c.height = TEX;
+    const x = c.getContext('2d'); draw(x);
+    const d = x.getImageData(0, 0, TEX, TEX).data, t = new Uint32Array(TEX * TEX);
+    for (let i = 0; i < t.length; i++) t[i] = d[i * 4 + 3] < 128 ? 0 : pack(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    return t;
+  }
+  const smileyTex = canvasTex(c => {
+    c.fillStyle = '#ffe21a'; c.strokeStyle = '#000'; c.lineWidth = 3;
+    c.beginPath(); c.arc(32, 32, 29, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#000';
+    c.beginPath(); c.ellipse(22, 24, 4, 7, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(42, 24, 4, 7, 0, 0, Math.PI * 2); c.fill();
+    c.lineWidth = 4; c.beginPath(); c.arc(32, 34, 17, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+  });
+
+  // spinning grey "rock" (octahedron), pre-rendered frames
+  const ROCK_FRAMES = 24;
+  const rockFrames = (() => {
+    const V = [[1,0,0],[-1,0,0],[0,1.25,0],[0,-1.25,0],[0,0,1],[0,0,-1]];
+    const F = [[0,2,4],[4,2,1],[1,2,5],[5,2,0],[0,4,3],[4,1,3],[1,5,3],[5,0,3]];
+    const L = (() => { const l = [-0.5, 0.7, 0.6], m = Math.hypot(...l); return l.map(v => v / m); })();
+    const frames = [];
+    for (let f = 0; f < ROCK_FRAMES; f++) {
+      const a = f / ROCK_FRAMES * Math.PI * 2, tx = 0.45;
+      const P = V.map(([x, y, z]) => {
+        let x1 = x * Math.cos(a) + z * Math.sin(a), z1 = -x * Math.sin(a) + z * Math.cos(a);
+        let y2 = y * Math.cos(tx) - z1 * Math.sin(tx), z2 = y * Math.sin(tx) + z1 * Math.cos(tx);
+        return [x1, y2, z2];
+      });
+      frames.push(canvasTex(c => {
+        for (const [i, j, k] of F) {
+          const A = P[i], B = P[j], C = P[k];
+          const u = [B[0]-A[0], B[1]-A[1], B[2]-A[2]], v = [C[0]-A[0], C[1]-A[1], C[2]-A[2]];
+          let n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+          const cen = [(A[0]+B[0]+C[0]), (A[1]+B[1]+C[1]), (A[2]+B[2]+C[2])];
+          if (n[0]*cen[0] + n[1]*cen[1] + n[2]*cen[2] < 0) n = n.map(q => -q);
+          if (n[2] <= 0) continue; // back face
+          const m = Math.hypot(...n), b = 0.3 + 0.7 * Math.max(0, (n[0]*L[0] + n[1]*L[1] + n[2]*L[2]) / m);
+          const g = clamp(170 * b + 20);
+          c.fillStyle = `rgb(${g},${g},${clamp(g * 1.04)})`;
+          c.beginPath();
+          [A, B, C].forEach((p, idx) => c[idx ? 'lineTo' : 'moveTo'](32 + p[0] * 24, 32 - p[1] * 24));
+          c.closePath(); c.fill();
+        }
+      }));
+    }
+    return frames;
+  })();
+
+  // ---------- maze ----------
+  const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // E S W N (y grows "south")
+  let map, MW, MH, exitX, exitY, sprites;
+
+  function generate() {
+    const cw = 7 + (Math.random() * 5 | 0), ch = 7 + (Math.random() * 5 | 0);
+    MW = cw * 2 + 1; MH = ch * 2 + 1;
+    map = Array.from({ length: MH }, () => new Uint8Array(MW).fill(1));
+    const seen = Array.from({ length: ch }, () => new Uint8Array(cw));
+    const stack = [[0, 0]]; seen[0][0] = 1; map[1][1] = 0;
+    while (stack.length) {
+      const [cx, cy] = stack[stack.length - 1];
+      const opts = [0, 1, 2, 3].filter(d => {
+        const nx = cx + DX[d], ny = cy + DY[d];
+        return nx >= 0 && ny >= 0 && nx < cw && ny < ch && !seen[ny][nx];
+      });
+      if (!opts.length) { stack.pop(); continue; }
+      const d = opts[Math.random() * opts.length | 0], nx = cx + DX[d], ny = cy + DY[d];
+      seen[ny][nx] = 1;
+      map[cy * 2 + 1 + DY[d]][cx * 2 + 1 + DX[d]] = 0;
+      map[ny * 2 + 1][nx * 2 + 1] = 0;
+      stack.push([nx, ny]);
+    }
+    exitX = MW - 2; exitY = MH - 2;
+    sprites = [{ x: exitX + 0.5, y: exitY + 0.5, kind: 'smiley' }];
+    const used = new Set(['0,0', `${cw - 1},${ch - 1}`]);
+    const rocks = 2 + (Math.random() * 3 | 0);
+    for (let i = 0; i < rocks; i++) {
+      let cx, cy, k, tries = 0;
+      do { cx = Math.random() * cw | 0; cy = Math.random() * ch | 0; k = cx + ',' + cy; } while (used.has(k) && ++tries < 50);
+      used.add(k);
+      sprites.push({ x: cx * 2 + 1.5, y: cy * 2 + 1.5, kind: 'rock', tx: cx * 2 + 1, ty: cy * 2 + 1, phase: Math.random() * 10 });
+    }
+  }
+  const open = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && map[y][x] === 0;
+
+  // ---------- walker (left-hand wall follower, like the original's wandering) ----------
+  const MOVE_T = 0.42, TURN_T = 0.42;
+  let tx, ty, dir, posX, posY, ang, act, flip = 0, flipFrom = 0, flipTo = 0, flipT = 1, fade = 1, fadeDir = -1;
+
+  function reset() {
+    generate();
+    tx = 1; ty = 1;
+    dir = open(2, 1) ? 0 : 1;
+    // face so the left-hand rule starts sensibly
+    posX = tx + 0.5; posY = ty + 0.5; ang = dir * Math.PI / 2;
+    flip = flipFrom = flipTo = 0; flipT = 1;
+    act = { type: 'pause', t: 0, dur: 0.8 };
+    fade = 1; fadeDir = -1;
+  }
+
+  function decide() {
+    for (const s of sprites) if (s.kind === 'rock' && s.tx === tx && s.ty === ty && !s.gone) {
+      s.gone = true; flipFrom = flip; flipTo = flipTo + Math.PI; flipT = 0;
+    }
+    const order = [(dir + 3) % 4, dir, (dir + 1) % 4, (dir + 2) % 4];
+    const nd = order.find(d => open(tx + DX[d], ty + DY[d]));
+    if (nd === dir) return startMove();
+    const delta = nd === (dir + 3) % 4 ? -Math.PI / 2 : nd === (dir + 1) % 4 ? Math.PI / 2 : Math.PI;
+    act = { type: 'turn', t: 0, dur: TURN_T * Math.abs(delta) / (Math.PI / 2), from: ang, to: ang + delta, nd };
+  }
+  function startMove() {
+    const nx = tx + DX[dir], ny = ty + DY[dir];
+    act = { type: 'move', t: 0, dur: MOVE_T, fx: tx, fy: ty, nx, ny };
+    if (nx === exitX && ny === exitY) fadeDir = 1;
+  }
+  const ease = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+  function update(dt) {
+    fade = Math.min(1, Math.max(0, fade + fadeDir * dt / (fadeDir > 0 ? MOVE_T * 1.6 : 0.9)));
+    if (flipT < 1) { flipT = Math.min(1, flipT + dt / 1.2); flip = flipFrom + (flipTo - flipFrom) * ease(flipT); }
+    let left = dt;
+    while (left > 0) {
+      const step = Math.min(left, act.dur - act.t); act.t += step; left -= step;
+      const p = act.dur ? act.t / act.dur : 1;
+      if (act.type === 'turn') ang = act.from + (act.to - act.from) * ease(p);
+      if (act.type === 'move') { posX = act.fx + 0.5 + (act.nx - act.fx) * p; posY = act.fy + 0.5 + (act.ny - act.fy) * p; }
+      if (act.t < act.dur) break;
+      if (act.type === 'turn') { dir = act.nd; ang = act.to; startMove(); }
+      else if (act.type === 'move') {
+        tx = act.nx; ty = act.ny;
+        if (tx === exitX && ty === exitY) { act = { type: 'done', t: 0, dur: 0.5 }; }
+        else decide();
+      } else if (act.type === 'done') { reset(); }
+      else decide();
+    }
+  }
+
+  // ---------- renderer (raycaster) ----------
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    screen.width = innerWidth * dpr; screen.height = innerHeight * dpr;
+    H = 240; W = Math.max(160, Math.round(H * innerWidth / innerHeight));
+    buf.width = W; buf.height = H;
+    img = bctx.createImageData(W, H);
+    pix = new Uint32Array(img.data.buffer);
+    zbuf = new Float32Array(W);
+  }
+
+  function render(time) {
+    const dX = Math.cos(ang), dY = Math.sin(ang), pl = 0.5 * W / H;
+    const pX = -dY * pl, pY = dX * pl;
+    const half = H / 2;
+
+    // floor + ceiling
+    const r0x = dX - pX, r0y = dY - pY, r1x = dX + pX, r1y = dY + pY;
+    for (let y = (half | 0) + 1; y < H; y++) {
+      const rowDist = half / (y - half);
+      const sx = rowDist * (r1x - r0x) / W, sy = rowDist * (r1y - r0y) / W;
+      let fx = posX + rowDist * r0x, fy = posY + rowDist * r0y;
+      const shade = Math.min(1, 0.35 + 1.6 / rowDist);
+      const fRow = y * W, cRow = (H - y - 1) * W;
+      for (let x = 0; x < W; x++) {
+        const t = ((fy * TEX) & (TEX - 1)) * TEX + ((fx * TEX) & (TEX - 1));
+        pix[fRow + x] = dim(floorTex[t], shade);
+        pix[cRow + x] = dim(ceilTex[t], shade);
+        fx += sx; fy += sy;
+      }
+    }
+
+    // walls
+    for (let x = 0; x < W; x++) {
+      const cam = 2 * x / W - 1, rx = dX + pX * cam, ry = dY + pY * cam;
+      let mx = posX | 0, my = posY | 0;
+      const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry);
+      const stx = rx < 0 ? -1 : 1, sty = ry < 0 ? -1 : 1;
+      let sdx = (rx < 0 ? posX - mx : mx + 1 - posX) * ddx, sdy = (ry < 0 ? posY - my : my + 1 - posY) * ddy;
+      let side = 0, guard = 0;
+      while (guard++ < 256) {
+        if (sdx < sdy) { sdx += ddx; mx += stx; side = 0; } else { sdy += ddy; my += sty; side = 1; }
+        if (mx < 0 || my < 0 || mx >= MW || my >= MH || map[my][mx]) break;
+      }
+      const dist = side === 0 ? sdx - ddx : sdy - ddy;
+      zbuf[x] = dist;
+      let wallX = side === 0 ? posY + dist * ry : posX + dist * rx;
+      wallX -= Math.floor(wallX);
+      let texX = (wallX * TEX) | 0;
+      if ((side === 0 && rx < 0) || (side === 1 && ry > 0)) texX = TEX - texX - 1;
+      const lh = H / dist, start = Math.max(0, (half - lh / 2) | 0), end = Math.min(H - 1, (half + lh / 2) | 0);
+      const step = TEX / lh; let tp = (start + 0.5 - half + lh / 2) * step;
+      const shade = Math.min(1, 0.35 + 1.6 / dist) * (side ? 0.78 : 1);
+      for (let y = start; y <= end; y++) {
+        pix[y * W + x] = dim(wallTex[((tp | 0) & (TEX - 1)) * TEX + texX], shade);
+        tp += step;
+      }
+    }
+
+    // sprites
+    const invDet = 1 / (pX * dY - dX * pY);
+    const list = sprites.filter(s => !s.gone).map(s => ({ s, d: (s.x - posX) ** 2 + (s.y - posY) ** 2 })).sort((a, b) => b.d - a.d);
+    for (const { s } of list) {
+      const relX = s.x - posX, relY = s.y - posY;
+      const trX = invDet * (dY * relX - dX * relY), trY = invDet * (-pY * relX + pX * relY);
+      if (trY < 0.2) continue;
+      const scrX = (W / 2) * (1 + trX / trY);
+      let tex, scale, center, wmul = 1, mirror = false;
+      if (s.kind === 'smiley') {
+        const c = Math.cos(time * 0.0025);
+        wmul = Math.max(0.04, Math.abs(c)); mirror = c < 0;
+        tex = smileyTex; scale = 0.55; center = half + Math.sin(time * 0.003) * 0.05 * H / trY;
+      } else {
+        tex = rockFrames[((time * 0.012 + s.phase * 10) | 0) % ROCK_FRAMES];
+        scale = 0.45; center = half + (0.5 - scale / 2) * H / trY;
+      }
+      const sh = H / trY * scale, sw = sh * wmul;
+      const y0 = Math.max(0, (center - sh / 2) | 0), y1 = Math.min(H - 1, (center + sh / 2) | 0);
+      const x0 = Math.max(0, (scrX - sw / 2) | 0), x1 = Math.min(W - 1, (scrX + sw / 2) | 0);
+      const shade = Math.min(1, 0.45 + 1.6 / trY);
+      for (let x = x0; x <= x1; x++) {
+        if (trY >= zbuf[x]) continue;
+        let tX = (((x - (scrX - sw / 2)) * TEX / sw) | 0); tX = Math.min(TEX - 1, Math.max(0, tX));
+        if (mirror) tX = TEX - 1 - tX;
+        for (let y = y0; y <= y1; y++) {
+          const tY = Math.min(TEX - 1, ((y + 0.5 - (center - sh / 2)) * TEX / sh) | 0);
+          const c = tex[tY * TEX + tX];
+          if (c) pix[y * W + x] = dim(c, shade);
+        }
+      }
+    }
+
+    bctx.putImageData(img, 0, 0);
+    const SW = screen.width, SH = screen.height;
+    sctx.imageSmoothingEnabled = false;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.fillStyle = '#000'; sctx.fillRect(0, 0, SW, SH);
+    sctx.translate(SW / 2, SH / 2); sctx.rotate(flip);
+    sctx.drawImage(buf, -SW / 2, -SH / 2, SW, SH);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (fade > 0) { sctx.fillStyle = `rgba(0,0,0,${fade})`; sctx.fillRect(0, 0, SW, SH); }
+  }
+
+  function dim(c, s) {
+    if (s >= 1) return c;
+    return (0xFF000000 | ((((c >> 16) & 255) * s) << 16) | ((((c >> 8) & 255) * s) << 8) | ((c & 255) * s)) >>> 0;
+  }
+
+  // ---------- loop + UI ----------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    update(dt); render(now);
+    requestAnimationFrame(frame);
+  }
+
+  let idle;
+  function wake() {
+    document.body.classList.add('awake');
+    clearTimeout(idle); idle = setTimeout(() => document.body.classList.remove('awake'), 2500);
+  }
+  addEventListener('mousemove', wake); addEventListener('touchstart', wake, { passive: true });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !document.fullscreenElement) location.href = '/';
+    else if (e.key === 'f' || e.key === 'F') toggleFs();
+    else if (e.key === 'n' || e.key === 'N') reset();
+    else wake();
+  });
+  function toggleFs() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  }
+  document.getElementById('fs').onclick = toggleFs;
+  document.getElementById('newMaze').onclick = reset;
+  addEventListener('resize', resize);
+
+  resize(); reset(); wake();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
