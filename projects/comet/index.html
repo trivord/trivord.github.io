@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Comet — Tyler Rivord</title>
+<meta name="description" content="A gravity game: aim your comet, race the planets for debris, eat what's smaller, and grow from comet to star to black hole.">
+<meta name="theme-color" content="#05060c">
+<style>
+  html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; color: #e4e6f0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: crosshair; }
+  .hud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex;
+    justify-content: space-between; align-items: flex-start; gap: 12px; pointer-events: none; }
+  .stats { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 12px; font-size: 14px;
+    background: rgba(5, 6, 12, .7); border: 1px solid #22263a; border-radius: 10px; }
+  .stats b { color: #fff; font-variant-numeric: tabular-nums; }
+  .lvl { color: #00f0ff; font-weight: 600; }
+  .burns { letter-spacing: 2px; color: #00f0ff; }
+  .burns .used { color: #33384f; }
+  .btns { display: flex; gap: 8px; pointer-events: auto; }
+  .btn { font: inherit; font-size: 14px; color: #e4e6f0; background: rgba(5, 6, 12, .8); border: 1px solid #3a3f5c;
+    border-radius: 999px; padding: 8px 14px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  .btn:hover { border-color: #00f0ff; color: #00f0ff; }
+  .btn.primary { background: #00f0ff; color: #05060c; border-color: #00f0ff; font-weight: 600; padding: 11px 26px; font-size: 16px; }
+  .btn.primary:hover { background: #7ff8ff; color: #05060c; }
+  .toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    padding: 8px 14px; font-size: 14px; background: rgba(5, 6, 12, .85); border: 1px solid #3a3f5c; border-radius: 10px;
+    opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+  .toast.show { opacity: 1; }
+  .banner { position: fixed; left: 0; right: 0; top: 38%; text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity .6s; padding: 0 20px; }
+  .banner.show { opacity: 1; }
+  .banner .big { font-size: clamp(28px, 6vw, 48px); font-weight: 700; letter-spacing: -0.02em; text-shadow: 0 0 24px rgba(0, 240, 255, .5); }
+  .banner .small { margin-top: 6px; font-size: clamp(15px, 2.6vw, 19px); color: #b8bcd4; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(5, 6, 12, .55); overflow-y: auto; }
+  .overlay[hidden] { display: none; }
+  .card { max-width: 460px; width: 100%; padding: 26px 26px 22px; background: rgba(10, 12, 24, .92);
+    border: 1px solid #2c3150; border-radius: 16px; box-shadow: 0 0 40px rgba(0, 240, 255, .08); margin: auto; }
+  .card h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.02em; }
+  .card p { margin: 0 0 14px; color: #b8bcd4; line-height: 1.5; }
+  .card ul { margin: 0 0 20px; padding-left: 20px; color: #b8bcd4; line-height: 1.55; }
+  .card li { margin-bottom: 4px; }
+  .g { color: #39ff14; } .r { color: #ff3b5c; } .c { color: #00f0ff; }
+  .card .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  @media (max-width: 600px) {
+    .stats { font-size: 12px; gap: 4px 10px; padding: 6px 10px; }
+    .btn { font-size: 12px; padding: 6px 10px; }
+    .card { padding: 20px 18px 18px; }
+    .card h1 { font-size: 26px; }
+    .card ul { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="hud">
+  <div class="stats">
+    <span class="lvl" id="lvl">1 · Solar system</span>
+    <span>Size <b id="size">4.0</b> / <span id="cname">sun</span> <b id="csize">50</b></span>
+    <span>Burns <span class="burns" id="burns"></span></span>
+    <span>Debris <b id="debris">0</b></span>
+  </div>
+  <div class="btns">
+    <button class="btn" id="restart" type="button">Restart level</button>
+    <a class="btn" href="/#fun-stuff">Exit</a>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="banner" id="banner"><div class="big" id="banner-big"></div><div class="small" id="banner-small"></div></div>
+
+<div class="overlay" id="overlay">
+  <div class="card">
+    <h1 id="ov-title">Comet</h1>
+    <div id="ov-body">
+      <p>You're a tiny comet. Grow into a star, then a black hole, then swallow the universe.</p>
+      <ul>
+        <li><span class="c">Drag</span> anywhere to aim a launch: the arrow sets your direction, its length your speed. Release to fire. Time slows while you aim.</li>
+        <li>Fly through <span class="c">debris</span> to grow. Planets pull debris in and grow too, so it's a race.</li>
+        <li><span class="g">Green</span> things are smaller than you: hit them to eat them. <span class="r">Red</span> things are bigger: they eat you.</li>
+        <li>Each launch uses a burn. Eating a body or 50 debris earns another, and if you run out, one recharges after 15 seconds.</li>
+        <li>Get bigger than the thing in the middle, then eat it to reach the next level.</li>
+      </ul>
+    </div>
+    <div class="actions" id="ov-actions">
+      <button class="btn primary" id="ov-btn" type="button">Start</button>
+      <a class="btn" href="/#fun-stuff">Back to site</a>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const cv = document.getElementById('game');
+  const ctx = cv.getContext('2d');
+  const $ = id => document.getElementById(id);
+
+  // ---------- tuning ----------
+  const GM = 2700;               // center's gravity
+  const CENTER_R = 50;
+  const WORLD_R = 2600;          // beyond this you're lost
+  const DEBRIS_V = 10;           // volume per debris particle
+  const START_BURNS = 3, MAX_BURNS = 6, DEBRIS_PER_BURN = 50;
+  const RECHARGE_FRAMES = 900;   // with 0 burns, get one back after 15 s
+  const INFLOW_FRAMES = 240;     // a fresh debris cloud drifts in every 4 s (while there's room)
+  const MAX_SPEED = 6, SPEED_PER_PX = 0.035, AIM_SLOWMO = 0.2;
+  const MU_K = GM * 0.0006 / 1000;   // body gravity = MU_K * r^3 * level.muMul
+  // debris behaviour: bodies only pull debris inside a capture zone, where it is dragged along and spirals in
+  const ZONE_K = 6, ZONE_MIN = 30;   // capture zone radius = max(ZONE_MIN, ZONE_K * body radius)
+  const ACCRETE_DRAG = 0.04;         // how quickly captured debris matches the body's motion
+  const LANE_DRIFT = 1.2e-5;         // slow pull of debris bands toward the nearest body's lane
+  const GREEN = '57,255,20', RED = '255,59,92';
+
+  const LEVELS = [
+    { name: 'Solar system', you: 'comet', centerKind: 'sun', centerName: 'sun', bodyKind: 'planet', small: 'rock',
+      debris: '150,200,255', trail: '0,240,255', becomes: 'You became a star', muMul: 1, debrisMul: 1,
+      palette: ['0,240,255', '255,43,214', '255,230,0', '160,90,255', '255,140,60', '90,200,255'],
+      stars: '200,210,255' },
+    { name: 'Star cluster', you: 'star', centerKind: 'blackhole', centerName: 'black hole', bodyKind: 'star', small: 'dwarf',
+      debris: '255,110,210', trail: '255,220,120', becomes: 'You became a black hole', muMul: 1.4, debrisMul: 1.15,
+      palette: ['255,140,90', '255,215,120', '170,200,255', '255,250,225', '255,110,80'],
+      stars: '255,200,230' },
+    { name: 'Galaxy cluster', you: 'blackhole', centerKind: 'attractor', centerName: 'Great Attractor', bodyKind: 'galaxy', small: 'dwarf galaxy',
+      debris: '190,170,255', trail: '180,140,255', becomes: 'You swallowed the universe', muMul: 1.8, debrisMul: 1.3,
+      palette: ['180,160,255', '120,200,255', '255,170,230', '255,230,180'],
+      stars: '170,160,255' }
+  ];
+
+  let W = 0, H = 0, dpr = 1;
+  let state = 'title';           // title | play | dying | over | zoomout | zoomin | done
+  let level = 0, L = LEVELS[0];
+  let planets, center, comet, simT, burns, debrisEaten, nextBurnAt, flashes, aim, timer, endInfo, totalTime = 0;
+  let rechargeT = 0, inflowT = 0;
+  let D;                         // debris: { n, x, y, vx, vy, alive, left }
+  let camX = 0, camY = 0, scale = 1, zoomMul = 1, fade = 0, acc = 0, frameNo = 0;
+  const pX = new Float64Array(32), pY = new Float64Array(32), pVX = new Float64Array(32), pVY = new Float64Array(32);
+  const stars = Array.from({ length: 260 }, () => ({ x: Math.random(), y: Math.random(), b: Math.random() * 0.6 + 0.15, s: Math.random() < 0.15 ? 2 : 1 }));
+
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+
+  // ---------- level setup ----------
+  function buildLevel(keepBurns) {
+    L = LEVELS[level];
+    simT = 0; flashes = []; aim = null; debrisEaten = 0; nextBurnAt = DEBRIS_PER_BURN; rechargeT = 0; inflowT = 0;
+    burns = keepBurns ? Math.max(START_BURNS, Math.min(burns, MAX_BURNS)) : START_BURNS;
+    center = { r: CENTER_R };
+    comet = { x: 300, y: 0, vx: 0, vy: Math.sqrt(GM / 300), r: 4, trail: [], alive: true };
+
+    const jit = level === 0 ? 0 : 0.1;
+    const defs = [[230, 7], [420, 10], [520, 6], [640, 14], [780, 9], [900, 20], [1050, 12],
+                  [1200, 28], [1400, 18], [1600, 36], [1850, 45]].map(([o, r]) => [o * rnd(1 - jit / 2, 1 + jit / 2), r * rnd(1 - jit, 1 + jit)]);
+    for (let i = 0; i < 6; i++) defs.push([rnd(330, 380), rnd(2.4, 3.4)]);
+    planets = defs.map(([orbit, r]) => {
+      let a0, tries = 0;
+      do { a0 = rnd(0, Math.PI * 2); }
+      while (++tries < 60 && Math.hypot(Math.cos(a0) * orbit - 300, Math.sin(a0) * orbit) < 150 + r);
+      return { orbit, r, a0, w: Math.sqrt(GM / orbit ** 3), c: L.palette[(Math.random() * L.palette.length) | 0],
+               alive: true, small: r < 4, spin: rnd(0, 6.28) };
+    });
+
+    // debris: big loose clouds on slightly eccentric orbits, plus a starter belt
+    const list = [];
+    const cloud = (orbit, n, rr, aa) => {
+      const a = rnd(0, Math.PI * 2);
+      for (let i = 0; i < n; i++) list.push([orbit + gauss() * rr, a + gauss() * aa]);
+    };
+    for (let i = 0; i < 380; i++) list.push([rnd(390, 445), rnd(0, Math.PI * 2)]);
+    const m = L.debrisMul;
+    cloud(560, 650 * m, 90, 0.7); cloud(780, 700 * m, 110, 0.6); cloud(1000, 750 * m, 120, 0.55);
+    cloud(1280, 800 * m, 140, 0.5); cloud(1550, 750 * m, 150, 0.45); cloud(1800, 650 * m, 150, 0.4);
+    const n = list.length;
+    D = { n, left: n, x: new Float64Array(n), y: new Float64Array(n), vx: new Float64Array(n), vy: new Float64Array(n),
+          ax: new Float64Array(n), ay: new Float64Array(n), alive: new Uint8Array(n).fill(1) };
+    list.forEach(([r, a], i) => placeDebris(i, r, a));
+
+    camX = comet.x; camY = comet.y; scale = targetScale();
+    updateHud();
+  }
+
+  function placeDebris(i, r, a) {
+    r = Math.max(150, r);
+    const v = Math.sqrt(GM / r), vt = v * (1 + gauss() * 0.05), vr = v * gauss() * 0.08;    // gently oval, so bands cross lanes
+    const c = Math.cos(a), s = Math.sin(a);
+    D.x[i] = c * r; D.y[i] = s * r;
+    D.vx[i] = -s * vt + c * vr; D.vy[i] = c * vt + s * vr;
+    D.ax[i] = -GM * c / (r * r); D.ay[i] = -GM * s / (r * r);
+    D.alive[i] = 1;
+  }
+
+  // new matter drifts in from the outskirts so the race never fully runs dry
+  function inflow() {
+    if (D.left > D.n * 0.8) return;
+    const orbit = rnd(1100, 2050), a = rnd(0, Math.PI * 2);
+    let made = 0;
+    for (let i = 0; i < D.n && made < 45; i++) {
+      if (D.alive[i]) continue;
+      placeDebris(i, orbit + gauss() * 50, a + gauss() * 0.12);
+      D.left++; made++;
+    }
+  }
+
+  const muOf = r => MU_K * r * r * r * L.muMul;
+  function planetX(p, t) { return Math.cos(p.a0 + p.w * t) * p.orbit; }
+  function planetY(p, t) { return Math.sin(p.a0 + p.w * t) * p.orbit; }
+  function cachePlanets(t) {
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i], a = p.a0 + p.w * t, sp = p.orbit * p.w;
+      pX[i] = Math.cos(a) * p.orbit; pY[i] = Math.sin(a) * p.orbit;
+      pVX[i] = -Math.sin(a) * sp; pVY[i] = Math.cos(a) * sp;
+    }
+  }
+
+  // gravity on the player (or a predicted point) at time t
+  const out = [0, 0];
+  function accel(x, y, t) {
+    const d2 = x * x + y * y, d = Math.sqrt(d2);
+    let ax = -GM * x / (d2 * d), ay = -GM * y / (d2 * d);
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      if (!p.alive) continue;
+      const dx = planetX(p, t) - x, dy = planetY(p, t) - y, q = dx * dx + dy * dy + 25;
+      const inv = muOf(p.r) / (q * Math.sqrt(q));
+      ax += dx * inv; ay += dy * inv;
+    }
+    out[0] = ax; out[1] = ay;
+  }
+
+  // ---------- simulation ----------
+  function step(h) {
+    const live = (state === 'play') && comet.alive;
+    if (live) {
+      accel(comet.x, comet.y, simT);
+      comet.vx += out[0] * h; comet.vy += out[1] * h;
+      comet.x += comet.vx * h; comet.y += comet.vy * h;
+    }
+    cachePlanets(simT + h);
+    stepDebris(h, live);
+    simT += h;
+    cachePlanets(simT);
+    if ((inflowT += h) >= INFLOW_FRAMES) { inflowT = 0; inflow(); }
+    if (live) {
+      if (burns === 0) {
+        if ((rechargeT += h) >= RECHARGE_FRAMES) { rechargeT = 0; burns = 1; toast('Recharged: +1 burn'); updateHud(); }
+      } else rechargeT = 0;
+      collide();
+    }
+  }
+
+  // Debris uses a leapfrog (kick-drift-kick) step, which keeps orbits stable over long runs.
+  function stepDebris(h, live) {
+    const np = planets.length, hh = h / 2;
+    const cx = comet.x, cy = comet.y, cr = comet.r, cvx = comet.vx, cvy = comet.vy;
+    const cZ = Math.max(ZONE_MIN, cr * 5), cZ2 = cZ * cZ, cmu = live ? muOf(cr) * 1.5 : 0;
+    const grab = (cr + 1.8) * (cr + 1.8), centerR2 = center.r * center.r, far2 = WORLD_R * WORLD_R * 1.4;
+    const mus = [], z2 = [], soft = [], lanes = [];
+    for (let j = 0; j < np; j++) {
+      const p = planets[j], z = Math.max(ZONE_MIN, ZONE_K * p.r);
+      mus.push(p.alive ? muOf(p.r) : 0); z2.push(z * z); soft.push(p.r * p.r * 0.25 + 4);
+      if (p.alive && !p.small) lanes.push(p.orbit, z);
+    }
+    for (let i = 0; i < D.n; i++) {
+      if (!D.alive[i]) continue;
+      // kick (half) + drift
+      let vx = D.vx[i] + D.ax[i] * hh, vy = D.vy[i] + D.ay[i] * hh;
+      const x = D.x[i] + vx * h, y = D.y[i] + vy * h;
+
+      const d2 = x * x + y * y + 1, d = Math.sqrt(d2);
+      if (d2 < centerR2) { center.r = Math.cbrt(center.r ** 3 + DEBRIS_V); D.alive[i] = 0; D.left--; continue; }
+      if (d2 > far2) { D.alive[i] = 0; D.left--; continue; }
+      let ax = -GM * x / (d2 * d), ay = -GM * y / (d2 * d);
+
+      // bodies: pull only inside their capture zone, and drag captured debris along with them
+      let eaten = -1, dragK = 0, tvx = 0, tvy = 0, ux = 0, uy = 0;
+      for (let j = 0; j < np; j++) {
+        if (!mus[j]) continue;
+        const dx = pX[j] - x, dy = pY[j] - y, q = dx * dx + dy * dy;
+        const pr = planets[j].r;
+        if (q < pr * pr) { eaten = j; break; }
+        if (q >= z2[j]) continue;
+        const f = 1 - q / z2[j], qq = q + soft[j], inv = mus[j] * f * f / (qq * Math.sqrt(qq));
+        ax += dx * inv; ay += dy * inv;
+        const k = ACCRETE_DRAG * f;
+        if (k > dragK) { const dd = Math.sqrt(q) || 1; dragK = k; tvx = pVX[j]; tvy = pVY[j]; ux = dx / dd; uy = dy / dd; }
+      }
+      if (eaten >= 0) {
+        const p = planets[eaten]; p.r = Math.cbrt(p.r * p.r * p.r + DEBRIS_V); p.pulse = 1;
+        D.alive[i] = 0; D.left--; continue;
+      }
+
+      // the player works the same way: a capture zone that grows with you
+      if (live) {
+        const dx = cx - x, dy = cy - y, q = dx * dx + dy * dy;
+        if (q < grab) {
+          D.alive[i] = 0; D.left--; comet.r = Math.cbrt(comet.r ** 3 + DEBRIS_V); debrisEaten++;
+          if (debrisEaten >= nextBurnAt) { nextBurnAt += DEBRIS_PER_BURN; addBurn(`${DEBRIS_PER_BURN} debris: +1 burn`); }
+          continue;
+        }
+        if (q < cZ2) {
+          const f = 1 - q / cZ2, qq = q + cr * cr * 0.25 + 4, inv = cmu * f * f / (qq * Math.sqrt(qq));
+          ax += dx * inv; ay += dy * inv;
+          const k = ACCRETE_DRAG * f;
+          if (k > dragK) { const dd = Math.sqrt(q) || 1; dragK = k; tvx = cvx; tvy = cvy; ux = dx / dd; uy = dy / dd; }
+        }
+      }
+
+      // slow drift of each band toward the nearest body's lane (keeps the bodies fed without chaos)
+      if (!dragK && lanes.length) {
+        let best = 1e9, gap = 0, zone = 0;
+        for (let k = 0; k < lanes.length; k += 2) {
+          const g = lanes[k] - d;
+          if (Math.abs(g) < best) { best = Math.abs(g); gap = g; zone = lanes[k + 1]; }
+        }
+        if (best > zone * 0.8) {
+          const v = Math.hypot(vx, vy) || 1, sgn = gap > 0 ? 1 : -1;
+          ax += sgn * LANE_DRIFT * vx / v; ay += sgn * LANE_DRIFT * vy / v;
+        }
+      }
+
+      // kick (half) + accretion drag
+      vx += ax * hh; vy += ay * hh;
+      if (dragK) {
+        // accretion: bleed off sideways and outward motion relative to the body, keep the fall inward,
+        // so captured debris spirals in instead of being slingshotted away
+        const k = Math.min(1, dragK * h), rx = vx - tvx, ry = vy - tvy, inward = rx * ux + ry * uy;
+        vx -= (rx - inward * ux) * k; vy -= (ry - inward * uy) * k;
+        if (inward < 0) { vx -= inward * ux * k; vy -= inward * uy * k; }
+      }
+      D.x[i] = x; D.y[i] = y; D.vx[i] = vx; D.vy[i] = vy; D.ax[i] = ax; D.ay[i] = ay;
+    }
+  }
+
+  function collide() {
+    const c = comet, ds = Math.hypot(c.x, c.y);
+    if (ds < c.r + center.r) {
+      if (c.r > center.r) return levelWon();
+      return die(`The ${L.centerName} swallowed you.`);
+    }
+    if (ds > WORLD_R) return die('You drifted off into deep space.');
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      if (!p.alive) continue;
+      const px = pX[i], py = pY[i];
+      if (Math.hypot(px - c.x, py - c.y) < c.r + p.r) {
+        if (p.r < c.r) {
+          const mc = c.r ** 3, mp = p.r ** 3, a = p.a0 + p.w * simT, sp = p.orbit * p.w;
+          c.vx = (c.vx * mc - Math.sin(a) * sp * mp) / (mc + mp);
+          c.vy = (c.vy * mc + Math.cos(a) * sp * mp) / (mc + mp);
+          c.r = Math.cbrt(mc + mp);
+          p.alive = false;
+          flashes.push({ x: px, y: py, t: 0, c: GREEN, r: p.r + 6, big: true });
+          addBurn(p.small ? null : `${cap(L.bodyKind)} eaten: +1 burn`);
+        } else {
+          return die(`A bigger ${p.small ? L.small : L.bodyKind} absorbed you.`);
+        }
+      }
+    }
+    if (frameNo % 6 === 0) updateHud();
+  }
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+
+  function addBurn(msg) {
+    if (burns < MAX_BURNS) { burns++; if (msg) toast(msg); }
+    updateHud();
+  }
+
+  function die(reason) {
+    comet.alive = false; aim = null; state = 'dying'; timer = 1.1;
+    flashes.push({ x: comet.x, y: comet.y, t: 0, c: RED, r: comet.r + 6, big: true });
+    const bestLvl = Math.max(+store.get('comet-best-level') || 1, level + 1);
+    store.set('comet-best-level', bestLvl);
+    endInfo = { title: reason.includes('space') ? 'Lost in space' : 'Absorbed', reason, size: comet.r };
+  }
+
+  function levelWon() {
+    totalTime += simT / 60;
+    flashes.push({ x: 0, y: 0, t: 0, c: GREEN, r: center.r + 10, big: true });
+    comet.x = 0; comet.y = 0; comet.vx = 0; comet.vy = 0; aim = null;
+    state = 'zoomout'; timer = 0;
+    banner(L.becomes, level < LEVELS.length - 1 ? '' : 'Time: ' + fmtTime(totalTime));
+    if (level === LEVELS.length - 1) {
+      const prev = +store.get('comet-best-time') || 0;
+      const best = prev ? Math.min(prev, totalTime) : totalTime;
+      store.set('comet-best-time', best.toFixed(1));
+      store.set('comet-best-level', LEVELS.length + 1);
+      endInfo = { win: true, secs: totalTime, best, newBest: !prev || totalTime <= prev };
+    }
+  }
+
+  // predict the player's path with velocity (vx, vy); returns dots and the first thing it hits
+  function predict(vx, vy, frames) {
+    const pts = [];
+    let x = comet.x, y = comet.y, t = simT, hit = null;
+    const r = comet.r;
+    for (let k = 0; k < frames * 2 && !hit; k++) {
+      accel(x, y, t);
+      vx += out[0] * 0.5; vy += out[1] * 0.5;
+      x += vx * 0.5; y += vy * 0.5; t += 0.5;
+      if (k % 6 === 0) pts.push(x, y);
+      const ds = Math.hypot(x, y);
+      if (ds < r + center.r) { hit = { x, y, good: r > center.r }; break; }
+      if (ds > WORLD_R) break;
+      for (const p of planets) {
+        if (!p.alive) continue;
+        const px = planetX(p, t), py = planetY(p, t);
+        if (Math.hypot(px - x, py - y) < r + p.r) { hit = { x, y, good: p.r < r }; break; }
+      }
+    }
+    return { pts, hit };
+  }
+
+  // ---------- camera + drawing ----------
+  function targetScale() { return Math.min(W, H) / (2 * (520 + comet.r * 16)); }
+  let S = 1;
+  const SX = x => (x - camX) * S + W / 2;
+  const SY = y => (y - camY) * S + H / 2;
+
+  function draw(now) {
+    S = scale * zoomMul;
+    ctx.fillStyle = '#05060c';
+    ctx.fillRect(0, 0, W, H);
+
+    for (const s of stars) {
+      const x = ((s.x * W - camX * S * 0.05) % W + W) % W;
+      const y = ((s.y * H - camY * S * 0.05) % H + H) % H;
+      ctx.fillStyle = `rgba(${L.stars},${s.b})`;
+      ctx.fillRect(x, y, s.s, s.s);
+    }
+
+    const cX = SX(0), cY = SY(0);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    for (const p of planets) {
+      if (!p.alive || p.small) continue;
+      ctx.beginPath(); ctx.arc(cX, cY, p.orbit * S, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,59,92,0.12)';
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath(); ctx.arc(cX, cY, WORLD_R * S, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // debris
+    const ds = Math.max(1.2, 2.3 * S);
+    ctx.fillStyle = `rgba(${L.debris},0.8)`;
+    for (let i = 0; i < D.n; i++) {
+      if (!D.alive[i]) continue;
+      const x = SX(D.x[i]), y = SY(D.y[i]);
+      if (x < -4 || y < -4 || x > W + 4 || y > H + 4) continue;
+      ctx.fillRect(x - ds / 2, y - ds / 2, ds, ds);
+    }
+
+    // center
+    const big = state === 'zoomout' || comet.r > center.r;
+    drawBody(L.centerKind, cX, cY, center.r * S, null, now, true);
+    ring(cX, cY, center.r * S + 4, big ? GREEN : RED, state === 'zoomout' ? 0 : 0.8);
+
+    // bodies
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      if (!p.alive) continue;
+      const x = SX(planetX(p, simT)), y = SY(planetY(p, simT)), r = Math.max(1.5, p.r * S);
+      if (x < -80 || y < -80 || x > W + 80 || y > H + 80) continue;
+      drawBody(L.bodyKind, x, y, r, p, now);
+      if (state !== 'zoomout') ring(x, y, r + 3 + (p.pulse || 0) * 2, p.r < comet.r ? GREEN : RED, 0.9);
+      if (p.pulse) p.pulse = Math.max(0, p.pulse - 0.08);
+    }
+
+    // predicted path
+    if (state === 'play' && comet.alive) {
+      const v = aimVelocity();
+      const strong = aim && v.len >= 8;
+      const pred = predict(v.vx, v.vy, strong ? 600 : 260);
+      ctx.fillStyle = `rgba(230,235,255,${strong ? 0.75 : 0.22})`;
+      for (let i = 0; i < pred.pts.length; i += 2) {
+        ctx.globalAlpha = 1 - i / pred.pts.length * 0.7;
+        ctx.beginPath(); ctx.arc(SX(pred.pts[i]), SY(pred.pts[i + 1]), 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (pred.hit) marker(SX(pred.hit.x), SY(pred.hit.y), pred.hit.good, strong ? 1 : 0.45);
+    }
+
+    // player
+    if (comet.alive) {
+      const t = comet.trail, n = t.length / 2;
+      ctx.lineWidth = Math.max(1.5, comet.r * S * 0.9);
+      ctx.lineCap = 'round';
+      for (let i = 1; i < n; i++) {
+        ctx.strokeStyle = `rgba(${L.trail},${(0.5 * i / n).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(SX(t[(i - 1) * 2]), SY(t[(i - 1) * 2 + 1])); ctx.lineTo(SX(t[i * 2]), SY(t[i * 2 + 1])); ctx.stroke();
+      }
+      const kind = state === 'zoomout' && level < LEVELS.length - 1 ? LEVELS[level + 1].you : L.you;
+      const r = state === 'zoomout' ? Math.max(4, center.r * S * 1.2) : Math.max(2.5, comet.r * S);
+      drawPlayer(kind, SX(comet.x), SY(comet.y), r, now);
+      if (aim) drawArrow(SX(comet.x), SY(comet.y));
+    }
+
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      const f = flashes[i]; f.t += 1;
+      const k = f.t / (f.big ? 45 : 25);
+      if (k >= 1) { flashes.splice(i, 1); continue; }
+      ctx.strokeStyle = `rgba(${f.c},${(0.9 * (1 - k)).toFixed(3)})`;
+      ctx.lineWidth = f.big ? 3 : 2;
+      ctx.beginPath(); ctx.arc(SX(f.x), SY(f.y), f.r * S + k * (f.big ? 60 : 24), 0, Math.PI * 2); ctx.stroke();
+    }
+
+    if (state === 'play' || state === 'title') indicators();
+    if (fade > 0) { ctx.fillStyle = `rgba(5,6,12,${fade})`; ctx.fillRect(0, 0, W, H); }
+  }
+
+  function drawBody(kind, x, y, r, p, now) {
+    const c = p ? p.c : null;
+    if (kind === 'sun') {
+      glow(x, y, r, '255,200,80', '255,120,40', 4);
+      ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'planet') {
+      ctx.fillStyle = `rgba(${c},0.14)`; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgb(${c})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'star') {
+      glow(x, y, r, c, c, 3);
+      ctx.fillStyle = `rgb(${c})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'blackhole') {
+      glow(x, y, r, '255,150,60', '255,60,120', 3.2);
+      ctx.strokeStyle = 'rgba(255,190,110,0.9)'; ctx.lineWidth = Math.max(1.5, r * 0.22);
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.55, r * 0.5, -0.35, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,170,0.8)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    } else if (kind === 'galaxy') {
+      const rot = (p ? p.spin : 0) + now * 0.0002;
+      glow(x, y, r * 0.5, '255,255,255', c, 3.2);
+      ctx.strokeStyle = `rgba(${c},0.55)`; ctx.lineWidth = Math.max(1, r * 0.18);
+      for (let k = 0; k < 2; k++) {
+        ctx.beginPath();
+        for (let s = 0; s <= 20; s++) {
+          const t = s / 20, a = rot + k * Math.PI + t * 3.2, rr = r * (0.25 + t * 1.25);
+          const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr * 0.75;
+          s ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, r * 0.25), 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'attractor') {
+      glow(x, y, r, '230,200,255', '120,60,255', 5);
+      ctx.fillStyle = '#f2e8ff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(180,140,255,0.5)'; ctx.lineWidth = 2;
+      for (let k = 1; k <= 3; k++) { ctx.beginPath(); ctx.arc(x, y, r * (1 + k * 0.35 + (now * 0.0004 % 0.35)), 0, Math.PI * 2); ctx.stroke(); }
+    }
+  }
+
+  function drawPlayer(kind, x, y, r, now) {
+    if (kind === 'comet') {
+      ctx.fillStyle = 'rgba(0,240,255,0.18)'; ctx.beginPath(); ctx.arc(x, y, r * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#eaffff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'star') {
+      glow(x, y, r, '255,240,190', '255,200,90', 3.5);
+      ctx.fillStyle = '#fff6d8'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    } else {
+      glow(x, y, r, '160,120,255', '0,240,255', 3.2);
+      ctx.strokeStyle = 'rgba(0,240,255,0.9)'; ctx.lineWidth = Math.max(1.5, r * 0.25);
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.6, r * 0.55, now * 0.001, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#eaffff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  function glow(x, y, r, inner, outer, k) {
+    if (!(r > 0)) return;
+    const g = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * k);
+    g.addColorStop(0, `rgba(${inner},0.55)`); g.addColorStop(0.35, `rgba(${outer},0.18)`); g.addColorStop(1, `rgba(${outer},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * k, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function ring(x, y, r, c, a) {
+    if (!a) return;
+    ctx.strokeStyle = `rgba(${c},${a})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  function marker(x, y, good, a) {
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = `rgb(${good ? GREEN : RED})`; ctx.lineWidth = 2.5;
+    if (good) { ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); }
+    else {
+      ctx.beginPath(); ctx.moveTo(x - 8, y - 8); ctx.lineTo(x + 8, y + 8);
+      ctx.moveTo(x + 8, y - 8); ctx.lineTo(x - 8, y + 8); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawArrow(cx, cy) {
+    const len = Math.hypot(aim.dx, aim.dy);
+    if (len < 8) return;
+    const ux = aim.dx / len, uy = aim.dy / len, Lh = Math.min(len, 170);
+    const power = Math.min(1, len * SPEED_PER_PX / MAX_SPEED);
+    const col = `rgb(${Math.round(255 * power)},${Math.round(240 - 197 * power)},${Math.round(255 - 41 * power)})`;
+    const ex = cx + ux * Lh, ey = cy + uy * Lh;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx + ux * 10, cy + uy * 10); ctx.lineTo(ex - ux * 10, ey - uy * 10); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - ux * 15 - uy * 8, ey - uy * 15 + ux * 8);
+    ctx.lineTo(ex - ux * 15 + uy * 8, ey - uy * 15 - ux * 8);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function indicators() {
+    const targets = [{ x: 0, y: 0, r: center.r }];
+    for (const p of planets) if (p.alive && !p.small) targets.push({ x: planetX(p, simT), y: planetY(p, simT), r: p.r });
+    const m = 18, top = 70;
+    for (const t of targets) {
+      const x = SX(t.x), y = SY(t.y), rr = t.r * S;
+      if (x > -rr && x < W + rr && y > -rr && y < H + rr) continue;
+      const ang = Math.atan2(y - H / 2, x - W / 2), c = Math.cos(ang), s = Math.sin(ang);
+      const k = Math.min((W / 2 - m) / Math.abs(c || 1e-6), (H / 2 - (s < 0 ? top : m)) / Math.abs(s || 1e-6));
+      const ex = W / 2 + c * k, ey = H / 2 + s * k, size = 5 + Math.min(7, t.r * 0.15);
+      ctx.fillStyle = `rgba(${t.r < comet.r ? GREEN : RED},0.85)`;
+      ctx.beginPath();
+      ctx.moveTo(ex + c * size, ey + s * size);
+      ctx.lineTo(ex - c * size - s * size * 0.7, ey - s * size + c * size * 0.7);
+      ctx.lineTo(ex - c * size + s * size * 0.7, ey - s * size - c * size * 0.7);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // ---------- input ----------
+  function aimVelocity() {
+    if (!aim) return { vx: comet.vx, vy: comet.vy, len: 0 };
+    const len = Math.hypot(aim.dx, aim.dy);
+    if (len < 8) return { vx: comet.vx, vy: comet.vy, len };
+    const k = Math.min(len * SPEED_PER_PX, MAX_SPEED) / len;
+    return { vx: aim.dx * k, vy: aim.dy * k, len };
+  }
+
+  cv.addEventListener('pointerdown', e => {
+    if (state !== 'play' || !comet.alive) return;
+    if (burns <= 0) { toast(`Out of burns. Next one recharges in ${Math.ceil((RECHARGE_FRAMES - rechargeT) / 60)} s.`); return; }
+    aim = { x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, id: e.pointerId };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  cv.addEventListener('pointermove', e => {
+    if (aim && e.pointerId === aim.id) { aim.dx = e.clientX - aim.x0; aim.dy = e.clientY - aim.y0; }
+  });
+  cv.addEventListener('pointerup', e => {
+    if (!aim || e.pointerId !== aim.id) return;
+    const v = aimVelocity();
+    if (v.len >= 8 && state === 'play' && comet.alive) {
+      comet.vx = v.vx; comet.vy = v.vy; burns--;
+      flashes.push({ x: comet.x, y: comet.y, t: 0, c: '0,240,255', r: comet.r + 3 });
+      updateHud();
+    }
+    aim = null;
+  });
+  cv.addEventListener('pointercancel', () => { aim = null; });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') aim = null;
+    if ((e.key === 'r' || e.key === 'R') && (state === 'play' || state === 'over')) startLevel();
+  });
+
+  // ---------- HUD + screens ----------
+  function updateHud() {
+    $('lvl').textContent = `${level + 1} · ${L.name}`;
+    $('size').textContent = comet.r.toFixed(1);
+    $('cname').textContent = L.centerName;
+    $('csize').textContent = center.r.toFixed(1);
+    $('debris').textContent = debrisEaten;
+    let s = '';
+    for (let i = 0; i < Math.max(burns, START_BURNS); i++) s += i < burns ? '●' : '<span class="used">●</span>';
+    $('burns').innerHTML = s;
+  }
+  let toastTimer, bannerTimer;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+  function banner(big, small, ms) {
+    $('banner-big').textContent = big; $('banner-small').textContent = small || '';
+    $('banner').classList.add('show');
+    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), ms || 2600);
+  }
+  function fmtTime(s) { const m = Math.floor(s / 60); return m + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+
+  function showOverlay(title, bodyEl, buttons) {
+    $('ov-title').textContent = title;
+    const body = $('ov-body'); body.innerHTML = ''; body.appendChild(bodyEl);
+    const a = $('ov-actions'); a.innerHTML = '';
+    buttons.forEach(([label, fn, primary]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label;
+      b.addEventListener('click', fn); a.appendChild(b);
+    });
+    const back = document.createElement('a'); back.className = 'btn'; back.href = '/#fun-stuff'; back.textContent = 'Back to site';
+    a.appendChild(back);
+    $('overlay').hidden = false;
+    a.querySelector('button').focus();
+  }
+
+  function para(parts) {
+    const p = document.createElement('p');
+    parts.forEach(part => {
+      if (typeof part === 'string') p.appendChild(document.createTextNode(part));
+      else { const b = document.createElement('b'); if (part.cls) b.className = part.cls; b.textContent = part.t; p.appendChild(b); }
+    });
+    return p;
+  }
+
+  function showEnd() {
+    const wrap = document.createElement('div');
+    if (endInfo && endInfo.win) {
+      state = 'done';
+      wrap.appendChild(para(['From comet to star to black hole to everything.']));
+      wrap.appendChild(para(['Total time: ', { t: fmtTime(endInfo.secs) + (endInfo.newBest ? ' (new best)' : ''), cls: 'g' }, '. Best: ', { t: fmtTime(endInfo.best) }, '.']));
+      showOverlay('You swallowed the universe!', wrap, [['Play again', startGame, true]]);
+      return;
+    }
+    state = 'over';
+    wrap.appendChild(para([endInfo.reason]));
+    wrap.appendChild(para(['Level ', { t: `${level + 1} · ${L.name}` }, ': you reached size ', { t: endInfo.size.toFixed(1), cls: 'c' },
+                           ` (the ${L.centerName} is `, { t: center.r.toFixed(1) }, ').']));
+    const btns = [['Try level again', startLevel, true]];
+    if (level > 0) btns.push(['Start over', startGame, false]);
+    showOverlay(endInfo.title, wrap, btns);
+  }
+
+  function startLevel() {
+    buildLevel(false);
+    state = 'play';
+    $('overlay').hidden = true;
+  }
+  function startGame() {
+    level = 0; totalTime = 0; endInfo = null;
+    startLevel();
+    banner(`Level 1 · ${LEVELS[0].name}`, 'Grow bigger than the sun, then eat it.');
+  }
+  $('ov-btn').addEventListener('click', startGame);
+  $('restart').addEventListener('click', () => { if (state === 'play' || state === 'over' || state === 'dying') startLevel(); });
+
+  // ---------- loop ----------
+  function resize() {
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  addEventListener('resize', resize);
+
+  let last = performance.now(), paused = false;
+  document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
+  const ease = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!paused) {
+      acc += dt * 60 * (aim ? AIM_SLOWMO : 1);
+      let n = 0;
+      while (acc >= 0.5 && n++ < 8) { step(0.5); acc -= 0.5; }
+      if (acc > 1) acc = 0;
+      frameNo++;
+      if (comet.alive && state === 'play' && frameNo % 2 === 0) {
+        comet.trail.push(comet.x, comet.y);
+        if (comet.trail.length > 120) comet.trail.splice(0, 2);
+      }
+      if (state === 'dying') { timer -= dt; if (timer <= 0) showEnd(); }
+      if (state === 'zoomout') {
+        timer += dt / 2.6;
+        zoomMul = 1 - 0.97 * ease(Math.min(1, timer));
+        fade = Math.max(0, (timer - 0.6) / 0.4) * 0.95;
+        if (timer >= 1) {
+          if (level === LEVELS.length - 1) { fade = 0.6; zoomMul = 1; showEnd(); }
+          else {
+            level++; buildLevel(true);
+            state = 'zoomin'; timer = 0; zoomMul = 7;
+            banner(`Level ${level + 1} · ${L.name}`, `You're a ${L.you === 'star' ? 'young star' : 'black hole'} now. Outgrow the ${L.centerName}.`, 3200);
+          }
+        }
+      }
+      if (state === 'zoomin') {
+        timer += dt / 2;
+        zoomMul = 1 + 6 * (1 - ease(Math.min(1, timer)));
+        fade = Math.max(0, 0.95 - timer * 1.6);
+        if (timer >= 1) { zoomMul = 1; fade = 0; state = 'play'; }
+      }
+      const follow = state === 'zoomout' ? 0.04 : 0.08;
+      camX += (comet.x - camX) * follow; camY += (comet.y - camY) * follow;
+      scale += (targetScale() - scale) * 0.05;
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  resize(); buildLevel(false); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

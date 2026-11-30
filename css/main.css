@@ -180,6 +180,13 @@ img { max-width: 100%; height: auto; }
     border: 2px solid #000;
     box-shadow: 2px 2px 0 #808080;
 }
+.win95-icon-art.icon-comet {
+    background:
+        radial-gradient(circle at 70% 30%, #eaffff 0 3px, rgba(0, 240, 255, .5) 4px, transparent 6px),
+        linear-gradient(225deg, transparent 0 34%, rgba(0, 240, 255, .55) 36%, transparent 44%) ,
+        radial-gradient(circle at 35% 65%, #ffd24a 0 7px, rgba(255, 140, 40, .35) 9px, transparent 14px),
+        #05060c;
+}
 .win95-icon-label { margin-top: 6px; padding: 1px 3px; }
 .win95-icon:hover .win95-icon-label,
 .win95-icon:focus .win95-icon-label { background: #000080; color: #fff; outline: 1px dotted #fff; }
