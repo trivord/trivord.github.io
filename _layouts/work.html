@@ -4,7 +4,7 @@ layout: default
 {% include marquee.html text=page.title class="page-marquee" %}
 
 <article class="work">
-	<img class="work-hero" src="{{ page.image }}" alt="{{ page.title }} screenshot" style="--card: {{ page.color }}; object-position: {{ page.focus | default: '50% 50%' }}; view-transition-name: hero-{{ page.slug }}">
+	<img class="work-hero" src="{{ page.image }}" alt="{{ page.title }} screenshot" width="1600" height="900" fetchpriority="high" style="--card: {{ page.color }}; object-position: {{ page.focus | default: '50% 50%' }}; view-transition-name: hero-{{ page.slug }}">
 
 	<div class="work-intro">
 		<div class="work-text">
@@ -25,7 +25,7 @@ layout: default
 
 	{% for im in page.images %}
 	<figure class="work-shot">
-		<img src="{{ im.src }}" alt="{{ im.caption }}" loading="lazy">
+		<img src="{{ im.src }}" alt="{{ im.caption }}" width="1400" height="875" loading="lazy">
 		<figcaption>{{ im.caption }}</figcaption>
 	</figure>
 	{% endfor %}
