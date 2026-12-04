@@ -1,0 +1,6 @@
+<a class="card" href="{{ include.work.url }}" style="--card: {{ include.work.color }}">
+	<img class="card-img" src="{{ include.work.image }}" alt="" loading="lazy" style="object-position: {{ include.work.focus | default: '50% 50%' }}; view-transition-name: hero-{{ include.work.slug }}">
+	<span class="card-title">{{ include.work.title }}</span>
+	<span class="tags card-tags"><span class="tag">{{ include.work.year }}</span>{% for t in include.work.tags %}<span class="tag">{{ t }}</span>{% endfor %}</span>
+	<span class="sr-only">{{ include.work.summary }}</span>
+</a>

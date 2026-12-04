@@ -28,7 +28,7 @@
 <div id="ui">
   <button class="btn" id="newMaze">New maze</button>
   <button class="btn" id="fs">Full screen</button>
-  <a class="btn" href="/">Exit (Esc)</a>
+  <a class="btn" href="/work/3d-maze/">Exit (Esc)</a>
 </div>
 <script>
 (() => {
@@ -330,7 +330,7 @@
   }
   addEventListener('mousemove', wake); addEventListener('touchstart', wake, { passive: true });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !document.fullscreenElement) location.href = '/';
+    if (e.key === 'Escape' && !document.fullscreenElement) location.href = '/work/3d-maze/';
     else if (e.key === 'f' || e.key === 'F') toggleFs();
     else if (e.key === 'n' || e.key === 'N') reset();
     else wake();

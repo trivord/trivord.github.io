@@ -1,0 +1,16 @@
+<div class="marquee {{ include.class }}" role="heading" aria-level="1" aria-label="{{ include.text }}">
+	<div class="marquee-track" aria-hidden="true">
+		{% for i in (1..8) %}<span>{{ include.text }}</span>{% endfor %}
+	</div>
+	{% if include.mascot %}
+	<svg class="mascot" viewBox="0 0 120 120" aria-hidden="true">
+		<ellipse cx="60" cy="60" rx="50" ry="20" fill="none" stroke="#00f0ff" stroke-width="2" stroke-dasharray="4 6" transform="rotate(-18 60 60)"/>
+		<circle cx="60" cy="60" r="18" fill="#ffd24a"/>
+		<circle cx="54" cy="54" r="6" fill="#fff6d8"/>
+		<g class="mascot-orbit">
+			<circle cx="110" cy="60" r="6" fill="#eaffff"/>
+			<circle cx="110" cy="60" r="12" fill="#00f0ff" opacity=".25"/>
+		</g>
+	</svg>
+	{% endif %}
+</div>

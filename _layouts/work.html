@@ -1,0 +1,42 @@
+---
+layout: default
+---
+{% include marquee.html text=page.title class="page-marquee" %}
+
+<article class="work">
+	<img class="work-hero" src="{{ page.image }}" alt="{{ page.title }} screenshot" style="--card: {{ page.color }}; object-position: {{ page.focus | default: '50% 50%' }}; view-transition-name: hero-{{ page.slug }}">
+
+	<div class="work-intro">
+		<div class="work-text">
+			<p class="work-summary">{{ page.summary }}</p>
+			{{ content }}
+		</div>
+		<aside class="work-info" style="--card: {{ page.color }}">
+			<div class="tags"><span class="tag">{{ page.year }}</span>{% for t in page.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+			<dl>
+				<dt>Built with</dt><dd>{{ page.stack }}</dd>
+			</dl>
+			<p class="work-actions">
+				<a class="pill pill-cta" href="{{ page.play }}">{{ page.play_label | default: 'Open it' }}</a>
+				{% if page.code %}<a class="pill" href="{{ page.code }}">Code</a>{% endif %}
+			</p>
+		</aside>
+	</div>
+
+	{% for im in page.images %}
+	<figure class="work-shot">
+		<img src="{{ im.src }}" alt="{{ im.caption }}" loading="lazy">
+		<figcaption>{{ im.caption }}</figcaption>
+	</figure>
+	{% endfor %}
+
+	{% assign works = site.work | sort: 'order' %}
+	{% assign idx = 0 %}
+	{% for w in works %}{% if w.url == page.url %}{% assign idx = forloop.index %}{% endif %}{% endfor %}
+	{% if idx >= works.size %}{% assign idx = 0 %}{% endif %}
+	{% assign next = works[idx] %}
+	<nav class="work-next" aria-label="More work">
+		<a href="/work/">&larr; All work</a>
+		{% if next.url != page.url %}<a href="{{ next.url }}">Next: {{ next.title }} &rarr;</a>{% endif %}
+	</nav>
+</article>

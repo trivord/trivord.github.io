@@ -6,24 +6,15 @@ title: Tyler Rivord
 	<h1>Hi, I'm Tyler.</h1>
 	<p class="tagline">I like to make fun things and analyze interesting questions.</p>
 	<p class="hero-links">
+		<a class="pill" href="/work/">See my work</a>
 		<a class="pill" href="https://www.linkedin.com/in/tylerrivord">LinkedIn</a>
 	</p>
 </section>
 
-<section id="fun-stuff" class="win95" aria-label="Fun stuff">
-	<div class="win95-titlebar">
-		<span>Fun Stuff</span>
-		<span class="win95-controls" aria-hidden="true"><span>_</span><span>&#9633;</span><span>&times;</span></span>
+<section class="selected" aria-labelledby="selected-title">
+	<div class="section-head">
+		<h2 id="selected-title">Selected work</h2>
+		<a href="/work/">All work &rarr;</a>
 	</div>
-	<div class="win95-body">
-		<a class="win95-icon" href="/projects/maze/">
-			<span class="win95-icon-art" aria-hidden="true"></span>
-			<span class="win95-icon-label">3D Maze</span>
-		</a>
-		<a class="win95-icon" href="/projects/comet/">
-			<span class="win95-icon-art icon-comet" aria-hidden="true"></span>
-			<span class="win95-icon-label">Comet</span>
-		</a>
-	</div>
-	<div class="win95-status">2 objects</div>
+	{% include work-grid.html %}
 </section>

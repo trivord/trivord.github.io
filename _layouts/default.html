@@ -4,8 +4,11 @@
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<meta name="theme-color" content="#07080f">
-		<title>{{ page.title }}</title>
-		<meta name="description" content="Tyler Rivord: I like to make fun things and analyze interesting questions.">
+		<title>{% if page.title and page.title != site.name %}{{ page.title }} | {{ site.name }}{% else %}{{ site.name }}{% endif %}</title>
+		<meta name="description" content="{{ page.summary | default: 'Tyler Rivord: I like to make fun things and analyze interesting questions.' }}">
+		<link rel="preconnect" href="https://fonts.googleapis.com">
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+		<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">
 		<link rel="stylesheet" type="text/css" href="/css/main.css">
 	</head>
 	<body>
@@ -14,7 +17,8 @@
 			<a class="site-name" href="/">Tyler Rivord</a>
 			<nav>
 				<ul>
-					<li><a href="/#fun-stuff">Projects</a></li>
+					<li><a href="/work/">Work</a></li>
+					<li><a href="https://www.linkedin.com/in/tylerrivord">LinkedIn</a></li>
 				</ul>
 			</nav>
 		</header>
@@ -24,9 +28,17 @@
 
 		</main>
 		<footer class="site-footer">
-			<ul>
-				<li><a href="https://www.linkedin.com/in/tylerrivord">LinkedIn</a></li>
-			</ul>
+			<div class="footer-block">
+				<div>
+					<p class="footer-name">Tyler Rivord</p>
+					<p class="footer-tag">I like to make fun things and analyze interesting questions.</p>
+				</div>
+				<ul class="footer-links">
+					<li><a href="/work/">Work</a></li>
+					<li><a href="https://www.linkedin.com/in/tylerrivord">LinkedIn</a></li>
+				</ul>
+			</div>
+			{% include marquee.html text="Tyler Rivord" class="marquee-footer" %}
 		</footer>
 		<div class="bg-switch" role="group" aria-label="Background">
 			<button type="button" data-bg="particles" aria-pressed="true">Particles</button>

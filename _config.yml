@@ -1,2 +1,16 @@
 name: Tyler Rivord
 markdown: kramdown
+
+# Each project is one file in _work/. Jekyll turns it into a card on the
+# home and /work/ pages and a project page at /work/<file-name>/.
+collections:
+  work:
+    output: true
+    permalink: /work/:name/
+
+defaults:
+  - scope:
+      path: ""
+      type: work
+    values:
+      layout: work

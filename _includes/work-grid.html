@@ -1,0 +1,4 @@
+{% assign works = site.work | sort: 'order' %}
+<div class="grid">
+	{% for w in works %}{% include work-card.html work=w %}{% endfor %}
+</div>

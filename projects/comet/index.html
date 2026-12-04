@@ -65,7 +65,7 @@
   </div>
   <div class="btns">
     <button class="btn" id="restart" type="button">Restart level</button>
-    <a class="btn" href="/#fun-stuff">Exit</a>
+    <a class="btn" href="/work/comet/">Exit</a>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -86,7 +86,7 @@
     </div>
     <div class="actions" id="ov-actions">
       <button class="btn primary" id="ov-btn" type="button">Start</button>
-      <a class="btn" href="/#fun-stuff">Back to site</a>
+      <a class="btn" href="/work/comet/">Back to site</a>
     </div>
   </div>
 </div>
@@ -695,7 +695,7 @@
       b.type = 'button'; b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label;
       b.addEventListener('click', fn); a.appendChild(b);
     });
-    const back = document.createElement('a'); back.className = 'btn'; back.href = '/#fun-stuff'; back.textContent = 'Back to site';
+    const back = document.createElement('a'); back.className = 'btn'; back.href = '/work/comet/'; back.textContent = 'Back to site';
     a.appendChild(back);
     $('overlay').hidden = false;
     a.querySelector('button').focus();
