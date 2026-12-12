@@ -202,6 +202,10 @@ img { max-width: 100%; height: auto; }
     .card-tags { height: auto; margin-top: 10px; opacity: 1; transform: none; }
 }
 
+/* home page: fewer projects, so two wide cards */
+.grid--selected { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid--selected .card { aspect-ratio: 16 / 10; }
+
 /* ---------- project pages ---------- */
 .work-hero {
     display: block;
@@ -350,7 +354,8 @@ img { max-width: 100%; height: auto; }
     .site-header nav { justify-content: flex-start; }
     .hero { padding-top: 24px; }
     .grid { grid-template-columns: 1fr; gap: 14px; }
-    .card { aspect-ratio: 4 / 3; }
+    .card, .grid--selected .card { aspect-ratio: 4 / 3; }
+    .grid--selected { grid-template-columns: 1fr; }
     .work-hero { border-radius: 22px; }
 }
 

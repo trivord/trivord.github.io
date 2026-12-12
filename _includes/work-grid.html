@@ -1,4 +1,4 @@
 {% assign works = site.work | sort: 'order' %}
-<div class="grid">
-	{% for w in works %}{% if forloop.index <= 3 %}{% include work-card.html work=w eager="yes" %}{% else %}{% include work-card.html work=w %}{% endif %}{% endfor %}
+<div class="grid{% if include.selected %} grid--selected{% endif %}">
+	{% for w in works %}{% if include.selected and w.selected == false %}{% continue %}{% endif %}{% if forloop.index <= 3 %}{% include work-card.html work=w eager="yes" %}{% else %}{% include work-card.html work=w %}{% endif %}{% endfor %}
 </div>
