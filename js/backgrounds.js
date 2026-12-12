@@ -397,7 +397,7 @@
     clearTimeout(hintTimer);
     hintTimer = setTimeout(function () { hintEl.classList.remove('show'); }, 4500);
   }
-  function setMode(m) {
+  function setMode(m, fromUser) {
     if (!scenes[m]) return;
     if (scene.cancel) scene.cancel();
     mode = m; scene = scenes[m];
@@ -406,11 +406,11 @@
     for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-bg') === m ? 'true' : 'false');
     scene.start();
     if (reduced) render(performance.now());
-    showHint();
+    if (fromUser) showHint();
   }
   var btns = document.querySelectorAll('.bg-switch button');
   for (var i = 0; i < btns.length; i++) {
-    btns[i].addEventListener('click', function () { setMode(this.getAttribute('data-bg')); });
+    btns[i].addEventListener('click', function () { setMode(this.getAttribute('data-bg'), true); });
   }
 
   // ---- pointer input ----
