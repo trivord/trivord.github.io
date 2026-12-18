@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Neon Synth — Tyler Rivord</title>
+<meta name="description" content="A playable synthesizer in the browser with a neon oscilloscope that draws every note you play.">
+<meta name="theme-color" content="#05060c">
+<style>
+  :root { --c: #00f0ff; --bg: #05060c; --line: #22263a; --text: #e4e6f0; --dim: #8d92ad; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  body { display: flex; flex-direction: column; height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+  /* ---------- top bar ---------- */
+  .top { display: flex; align-items: center; gap: 10px; padding: 10px 12px; flex-wrap: wrap; }
+  .title { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; margin-right: auto; }
+  .title span { color: var(--c); text-shadow: 0 0 12px var(--c); transition: color .3s, text-shadow .3s; }
+  .btn { font: inherit; font-size: 14px; color: var(--text); background: rgba(5, 6, 12, .8); border: 1px solid #3a3f5c;
+    border-radius: 999px; padding: 7px 14px; cursor: pointer; text-decoration: none; white-space: nowrap; line-height: 1.2; }
+  .btn:hover { border-color: var(--c); color: var(--c); }
+  .btn.primary { background: #00f0ff; color: var(--bg); border-color: #00f0ff; font-weight: 600; padding: 11px 26px; font-size: 16px; }
+  .btn.primary:hover { background: #7ff8ff; color: var(--bg); }
+  .oct { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--dim); }
+  .oct .btn { padding: 5px 11px; }
+  .oct b { color: var(--text); min-width: 1ch; text-align: center; font-variant-numeric: tabular-nums; }
+  #tweak { display: none; }
+
+  /* ---------- scope ---------- */
+  .scope { position: relative; flex: 1 1 auto; min-height: 110px; margin: 0 12px; border: 1px solid var(--line); border-radius: 14px;
+    overflow: hidden; background-color: #04050a;
+    background-image:
+      linear-gradient(to bottom, transparent calc(50% - 1px), rgba(120, 130, 170, .22) calc(50% - 1px), rgba(120, 130, 170, .22) calc(50% + 1px), transparent calc(50% + 1px)),
+      linear-gradient(to right, rgba(120, 130, 170, .08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(120, 130, 170, .08) 1px, transparent 1px);
+    background-size: 100% 100%, 10% 100%, 100% 12.5%; background-position: 0 0, -1px 0, 0 -1px; }
+  .scope::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .45)); }
+  #scope { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .readout { position: absolute; left: 14px; top: 10px; z-index: 1; font-size: 13px; color: var(--dim);
+    font-variant-numeric: tabular-nums; pointer-events: none; line-height: 1.5; }
+  .readout b { color: var(--c); font-weight: 600; font-size: 15px; transition: color .3s; }
+
+  /* ---------- controls ---------- */
+  .panel { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+  .presets { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+  .presets::-webkit-scrollbar { display: none; }
+  .chip { --pc: #00f0ff; font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 1px solid #3a3f5c;
+    border-radius: 999px; padding: 7px 14px; cursor: pointer; white-space: nowrap; transition: all .15s; }
+  .chip:hover { border-color: var(--pc); color: var(--pc); }
+  .chip.on { background: var(--pc); border-color: var(--pc); color: var(--bg); font-weight: 600; box-shadow: 0 0 16px color-mix(in srgb, var(--pc) 50%, transparent); }
+  .knobs { display: grid; grid-template-columns: auto repeat(6, minmax(0, 1fr)); gap: 8px 18px; align-items: end; }
+  .ctl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); min-width: 0; }
+  .ctl label { display: flex; justify-content: space-between; gap: 6px; }
+  .ctl label output { color: var(--text); font-variant-numeric: tabular-nums; }
+  .waves { display: flex; align-self: flex-start; border: 1px solid #3a3f5c; border-radius: 10px; overflow: hidden; }
+  .waves button { font: inherit; background: transparent; border: 0; color: var(--dim); padding: 5px 9px; cursor: pointer; display: grid; place-items: center; }
+  .waves button + button { border-left: 1px solid #3a3f5c; }
+  .waves button.on { background: var(--c); color: var(--bg); }
+  .waves svg { width: 22px; height: 14px; display: block; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; margin: 0; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #2a2f48; }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #2a2f48; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; margin-top: -6px;
+    background: var(--c); box-shadow: 0 0 10px var(--c); border: 0; }
+  input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); border: 0; }
+
+  /* ---------- keyboard ---------- */
+  .keys { position: relative; height: clamp(120px, 28vh, 220px); margin: 0 12px 12px; touch-action: none; cursor: pointer; }
+  .key { position: absolute; top: 0; border-radius: 0 0 8px 8px; display: flex; flex-direction: column; justify-content: flex-end;
+    align-items: center; padding-bottom: 8px; gap: 2px; font-size: 11px; transition: background .06s, box-shadow .06s; }
+  .key.w { height: 100%; background: #12152a; border: 1px solid #2a2f48; color: #5d6386; }
+  .key.b { height: 60%; background: #05060c; border: 1px solid #2a2f48; z-index: 2; color: #4a4f6e; font-size: 10px; }
+  .key .k { display: none; font-weight: 600; }
+  .key.on { background: var(--c); border-color: var(--c); color: var(--bg); box-shadow: 0 0 22px var(--c), inset 0 -8px 16px rgba(255, 255, 255, .25); }
+  @media (hover: hover) and (pointer: fine) {
+    .key .k { display: block; }
+    .key.w:hover:not(.on) { background: #181c36; }
+  }
+
+  /* ---------- overlay ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(5, 6, 12, .6); overflow-y: auto; }
+  .overlay[hidden] { display: none; }
+  .card { max-width: 460px; width: 100%; padding: 26px 26px 22px; background: rgba(10, 12, 24, .92);
+    border: 1px solid #2c3150; border-radius: 16px; box-shadow: 0 0 40px rgba(0, 240, 255, .08); margin: auto; }
+  .card h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.02em; }
+  .card p { margin: 0 0 14px; color: #b8bcd4; line-height: 1.5; }
+  .card ul { margin: 0 0 20px; padding-left: 20px; color: #b8bcd4; line-height: 1.55; }
+  .card li { margin-bottom: 4px; }
+  .card kbd { font: inherit; font-size: 13px; color: #00f0ff; border: 1px solid #3a3f5c; border-radius: 5px; padding: 0 5px; }
+  .card .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .c { color: #00f0ff; }
+  .touch-only { display: none; }
+  @media (hover: none), (pointer: coarse) { .touch-only { display: list-item; } .desk-only { display: none; } }
+
+  /* ---------- small screens ---------- */
+  @media (max-width: 760px) {
+    .top { padding: 8px 10px; gap: 8px; }
+    .title { font-size: 16px; }
+    .btn { font-size: 13px; padding: 6px 11px; }
+    #tweak { display: inline-block; }
+    .scope { margin: 0 10px; }
+    .panel { padding: 8px 10px 6px; gap: 8px; }
+    .knobs { display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; }
+    .knobs .wave-ctl { grid-column: 1 / -1; }
+    body.tweak .knobs { display: grid; }
+    .chip { font-size: 13px; padding: 6px 12px; }
+    .keys { margin: 0 10px 10px; }
+    .card { padding: 20px 18px 18px; }
+    .card h1 { font-size: 26px; }
+  }
+  @media (max-height: 500px) and (orientation: landscape) {
+    .keys { height: 38vh; }
+    .top { padding: 4px 10px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="title">Neon <span>Synth</span></div>
+  <div class="oct" title="Octave (Z / X)">Octave
+    <button class="btn" id="oct-down" type="button" aria-label="Octave down">&minus;</button>
+    <b id="oct">4</b>
+    <button class="btn" id="oct-up" type="button" aria-label="Octave up">+</button>
+  </div>
+  <button class="btn" id="tweak" type="button" aria-expanded="false">Tweak</button>
+  <a class="btn" href="/work/synth/">Exit</a>
+</div>
+
+<div class="scope" id="scope-wrap">
+  <canvas id="scope"></canvas>
+  <div class="readout" id="readout"></div>
+</div>
+
+<div class="panel">
+  <div class="presets" id="presets" role="radiogroup" aria-label="Presets"></div>
+  <div class="knobs">
+    <div class="ctl wave-ctl"><label>Wave</label>
+      <div class="waves" id="waves" role="radiogroup" aria-label="Waveform">
+        <button type="button" data-w="sine" aria-label="Sine"><svg viewBox="0 0 22 14"><path d="M1 7 C4 -1 7 -1 11 7 S18 15 21 7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+        <button type="button" data-w="triangle" aria-label="Triangle"><svg viewBox="0 0 22 14"><path d="M1 7 L6 2 L16 12 L21 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+        <button type="button" data-w="sawtooth" aria-label="Saw"><svg viewBox="0 0 22 14"><path d="M1 12 L11 2 L11 12 L21 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+        <button type="button" data-w="square" aria-label="Square"><svg viewBox="0 0 22 14"><path d="M1 12 L1 2 L11 2 L11 12 L21 12 L21 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+      </div>
+    </div>
+    <div class="ctl"><label for="attack">Attack <output id="attack-o"></output></label><input type="range" id="attack" min="0" max="1" step="0.001"></div>
+    <div class="ctl"><label for="release">Release <output id="release-o"></output></label><input type="range" id="release" min="0" max="1" step="0.001"></div>
+    <div class="ctl"><label for="cutoff">Cutoff <output id="cutoff-o"></output></label><input type="range" id="cutoff" min="0" max="1" step="0.001"></div>
+    <div class="ctl"><label for="q">Resonance <output id="q-o"></output></label><input type="range" id="q" min="0" max="1" step="0.001"></div>
+    <div class="ctl"><label for="delay">Echo <output id="delay-o"></output></label><input type="range" id="delay" min="0" max="1" step="0.001"></div>
+    <div class="ctl"><label for="vol">Volume <output id="vol-o"></output></label><input type="range" id="vol" min="0" max="1" step="0.001" value="0.8"></div>
+  </div>
+</div>
+
+<div class="keys" id="keys" aria-label="Piano keyboard"></div>
+
+<div class="overlay" id="overlay">
+  <div class="card">
+    <h1>Neon Synth</h1>
+    <p>A little synthesizer with an oscilloscope that draws the sound you're making, one wave at a time.</p>
+    <ul>
+      <li class="touch-only">Tap the keys to play. Use more than one finger for chords, or slide across them.</li>
+      <li class="desk-only">Play with your keyboard: <kbd>A</kbd>&ndash;<kbd>'</kbd> are the white keys, <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd> <kbd>O</kbd> <kbd>P</kbd> the black ones. Or click.</li>
+      <li class="desk-only"><kbd>Z</kbd> and <kbd>X</kbd> move down and up an octave.</li>
+      <li>Pick a <span class="c">preset</span>, then change the wave shape and filter and watch the scope change with it.</li>
+      <li class="touch-only">No sound? Turn up your volume. Older iPhones also need the silent switch off.</li>
+    </ul>
+    <div class="actions">
+      <button class="btn primary" id="start" type="button">Start playing</button>
+      <a class="btn" href="/work/synth/">Back to site</a>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+
+  // ---------- presets ----------
+  // oscs: semi = pitch offset in semitones, fixed = keeps its own wave when the Wave control changes.
+  // Times in seconds. fenv = how far above the cutoff the filter starts (x cutoff), fdecay = how fast it closes.
+  const PRESETS = [
+    { name: 'Electric piano', color: '#00f0ff', wave: 'sine',
+      oscs: [{ semi: 0, gain: 1 }, { semi: 0, gain: .35, type: 'triangle', fixed: true }, { semi: 24, gain: .07, type: 'sine', fixed: true }],
+      attack: .004, decay: 1.4, sustain: .22, release: .45, cutoff: 4200, q: 1, fenv: 1.2, fdecay: .5, delay: .18 },
+    { name: 'Pad', color: '#a259ff', wave: 'sawtooth',
+      oscs: [{ semi: 0, gain: .6, detune: -9 }, { semi: 0, gain: .6, detune: 9 }, { semi: -12, gain: .3, type: 'triangle', fixed: true }],
+      attack: .55, decay: 1.2, sustain: .8, release: 1.6, cutoff: 1300, q: 3, fenv: .6, fdecay: 1.5, delay: .35 },
+    { name: 'Bass', color: '#39ff14', wave: 'square', octave: 2,
+      oscs: [{ semi: 0, gain: .7 }, { semi: -12, gain: .8, type: 'sine', fixed: true }],
+      attack: .004, decay: .35, sustain: .6, release: .12, cutoff: 520, q: 5, fenv: 2.5, fdecay: .14, delay: 0 },
+    { name: 'Lead', color: '#ff2bd6', wave: 'sawtooth',
+      oscs: [{ semi: 0, gain: .8, detune: -4 }, { semi: 0, gain: .5, detune: 6 }, { semi: 12, gain: .2 }],
+      attack: .012, decay: .3, sustain: .75, release: .25, cutoff: 2200, q: 7, fenv: 1.6, fdecay: .25, delay: .3 },
+    { name: 'Organ', color: '#ffb000', wave: 'sine',
+      oscs: [{ semi: 0, gain: 1 }, { semi: 12, gain: .6, type: 'sine', fixed: true }, { semi: 19, gain: .4, type: 'sine', fixed: true }, { semi: 24, gain: .25, type: 'sine', fixed: true }],
+      attack: .012, decay: .1, sustain: 1, release: .08, cutoff: 7000, q: .7, fenv: 0, fdecay: .1, delay: .12 },
+    { name: 'Pluck', color: '#ff6a3d', wave: 'sawtooth',
+      oscs: [{ semi: 0, gain: .8 }, { semi: 0, gain: .4, detune: 7 }],
+      attack: .002, decay: .45, sustain: 0, release: .3, cutoff: 320, q: 4, fenv: 14, fdecay: .13, delay: .32 },
+  ];
+
+  // Slider position (0..1) <-> value
+  const MAP = {
+    attack: { to: x => .002 + x * x * 2, from: v => Math.sqrt(Math.max(0, v - .002) / 2), fmt: v => v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s' },
+    release: { to: x => .02 + x * x * 4, from: v => Math.sqrt(Math.max(0, v - .02) / 4), fmt: v => v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s' },
+    cutoff: { to: x => 60 * Math.pow(2, x * 8.4), from: v => Math.log2(v / 60) / 8.4, fmt: v => v < 1000 ? Math.round(v) + ' Hz' : (v / 1000).toFixed(1) + ' k' },
+    q: { to: x => .5 + x * 19.5, from: v => (v - .5) / 19.5, fmt: v => v.toFixed(1) },
+    delay: { to: x => x * .7, from: v => v / .7, fmt: v => Math.round(v / .7 * 100) + '%' },
+    vol: { to: x => x, from: v => v, fmt: v => Math.round(v * 100) + '%' },
+  };
+
+  let preset = PRESETS[0];
+  let p = { ...preset };            // live params (preset + slider tweaks)
+  let volume = .8;
+  let octave = 4;
+
+  // ---------- audio ----------
+  let ac = null, bus, master, comp, analyser, delayNode, fbGain, wetGain;
+  const MAXV = 10;
+  const voices = [];                 // every sounding voice, oldest first
+  const active = new Map();          // midi -> held voice
+
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  function silentWavURL() {
+    const n = 4410, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+
+  function initAudio() {
+    if (ac) { if (ac.state !== 'running') ac.resume(); return; }
+    // iPhones mute Web Audio when the ring/silent switch is off. Asking for a "playback"
+    // session fixes that; on older iOS, playing a silent <audio> loop does the same.
+    if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+    else if (isIOS) {
+      const a = new Audio(silentWavURL());
+      a.loop = true; a.setAttribute('playsinline', ''); a.play().catch(() => {});
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ac = new AC({ latencyHint: 'interactive' });
+
+    bus = ac.createGain(); bus.gain.value = 1;
+    // echo: bus -> delay -> (lowpass) -> feedback, mixed back in with wetGain
+    delayNode = ac.createDelay(2); delayNode.delayTime.value = .32;
+    fbGain = ac.createGain(); fbGain.gain.value = .38;
+    const dlp = ac.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 3200;
+    wetGain = ac.createGain();
+    bus.connect(delayNode); delayNode.connect(dlp); dlp.connect(fbGain); fbGain.connect(delayNode); dlp.connect(wetGain);
+
+    master = ac.createGain();
+    comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = .003; comp.release.value = .2;
+    analyser = ac.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0;
+    bus.connect(master); wetGain.connect(master);
+    master.connect(comp); comp.connect(analyser); analyser.connect(ac.destination);
+    scopeBuf = new Float32Array(analyser.fftSize);
+    applyGlobal();
+  }
+
+  function applyGlobal() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    master.gain.setTargetAtTime(volume, t, .02);
+    wetGain.gain.setTargetAtTime(p.delay, t, .05);
+  }
+
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  // Higher notes get a slightly brighter filter, like a real synth's key tracking.
+  const cutoffFor = f => Math.min(18000, p.cutoff * Math.pow(f / 261.63, .5));
+
+  function noteOn(m) {
+    if (!ac) return;
+    if (ac.state !== 'running') ac.resume();
+    if (active.has(m)) release(active.get(m), true);
+    const held = voices.filter(v => !v.released);
+    if (held.length >= MAXV) release(held[0], true);   // steal the oldest
+
+    const t = ac.currentTime + .003, f = mtof(m);
+    const vf = ac.createBiquadFilter(); vf.type = 'lowpass'; vf.Q.value = p.q;
+    const cut = cutoffFor(f);
+    vf.frequency.setValueAtTime(Math.min(19000, cut * (1 + p.fenv)), t);
+    vf.frequency.setTargetAtTime(cut, t, Math.max(.01, p.fdecay) / 3);
+
+    const g = ac.createGain();
+    const sum = p.oscs.reduce((s, o) => s + o.gain, 0);
+    const peak = .3 / Math.max(1, sum);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + p.attack);
+    g.gain.setTargetAtTime(peak * p.sustain, t + p.attack, Math.max(.01, p.decay) / 3);
+
+    const oscs = p.oscs.map(o => {
+      const osc = ac.createOscillator();
+      osc.type = o.fixed ? o.type : p.wave;
+      osc.frequency.value = f * Math.pow(2, o.semi / 12);
+      osc.detune.value = (o.detune || 0) + (Math.random() - .5) * 3;
+      const og = ac.createGain(); og.gain.value = o.gain;
+      osc.connect(og); og.connect(vf);
+      osc.start(t);
+      return osc;
+    });
+    vf.connect(g); g.connect(bus);
+
+    const v = { m, f, g, vf, oscs, released: false, start: t };
+    voices.push(v); active.set(m, v);
+    lastFreq = f;
+  }
+
+  function noteOff(m) {
+    const v = active.get(m);
+    if (v) release(v, false);
+  }
+
+  function release(v, fast) {
+    if (v.released) return;
+    v.released = true;
+    if (active.get(v.m) === v) active.delete(v.m);
+    const t = ac.currentTime, r = fast ? .015 : p.release, gp = v.g.gain;
+    if (gp.cancelAndHoldAtTime) gp.cancelAndHoldAtTime(t);
+    else { const cur = gp.value; gp.cancelScheduledValues(t); gp.setValueAtTime(cur, t); }
+    gp.setTargetAtTime(0, t, r / 4);
+    const end = t + r * 1.6 + .05;
+    v.oscs.forEach(o => o.stop(end));
+    v.oscs[0].onended = () => {
+      v.g.disconnect();
+      const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1);
+    };
+  }
+
+  // ---------- who is holding which note ----------
+  // A "source" is a finger, the mouse, or a computer key. Several can hold the same note.
+  const sources = new Map();   // source id -> midi
+  const holds = new Map();     // midi -> count
+  function press(id, m) {
+    if (sources.get(id) === m) return;
+    if (sources.has(id)) lift(id);
+    sources.set(id, m);
+    const n = (holds.get(m) || 0) + 1; holds.set(m, n);
+    if (n === 1) { noteOn(m); lightKey(m, true); }
+    updateReadout();
+  }
+  function lift(id) {
+    if (!sources.has(id)) return;
+    const m = sources.get(id); sources.delete(id);
+    const n = (holds.get(m) || 1) - 1;
+    if (n <= 0) { holds.delete(m); noteOff(m); lightKey(m, false); } else holds.set(m, n);
+    updateReadout();
+  }
+  function liftAll() { [...sources.keys()].forEach(lift); }
+  window.addEventListener('blur', liftAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) liftAll(); });
+
+  // ---------- on-screen keyboard ----------
+  const keysEl = $('keys');
+  const keyEls = new Map();    // midi -> element
+  const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12);
+  const noteName = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  // QWERTY layout used by most music software, relative to the C at the left of the keyboard
+  const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11,
+    KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17 };
+  const KEYLABEL = {}; Object.entries(KEYMAP).forEach(([c, n]) => { KEYLABEL[n] = c === 'Semicolon' ? ';' : c === 'Quote' ? "'" : c.slice(3); });
+  const baseNote = () => 12 * (octave + 1);   // C of the current octave
+
+  function buildKeys() {
+    keysEl.innerHTML = ''; keyEls.clear();
+    const W = keysEl.clientWidth;
+    const whites = Math.max(7, Math.min(22, Math.round(W / (W < 700 ? 46 : 58))));
+    const ww = W / whites, base = baseNote();
+    let wi = 0;
+    for (let m = base; wi < whites; m++) {
+      const el = document.createElement('div');
+      el.dataset.m = m;
+      const off = m - base;
+      const label = KEYLABEL[off] ? `<span class="k">${KEYLABEL[off]}</span>` : '';
+      if (isBlack(m)) {
+        const bw = ww * .62;
+        el.className = 'key b';
+        el.style.left = (wi * ww - bw / 2) + 'px'; el.style.width = bw + 'px';
+        el.innerHTML = label;
+      } else {
+        el.className = 'key w';
+        el.style.left = (wi * ww) + 'px'; el.style.width = (ww + 1) + 'px';
+        el.innerHTML = label + (m % 12 === 0 ? `<span>${noteName(m)}</span>` : '');
+        wi++;
+      }
+      if (holds.has(m)) el.classList.add('on');
+      keysEl.appendChild(el); keyEls.set(m, el);
+    }
+  }
+  function lightKey(m, on) { const el = keyEls.get(m); if (el) el.classList.toggle('on', on); }
+
+  function keyAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const k = el && el.closest && el.closest('.key');
+    return k && keysEl.contains(k) ? +k.dataset.m : null;
+  }
+  keysEl.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    initAudio();
+    keysEl.setPointerCapture(e.pointerId);
+    const m = keyAt(e.clientX, e.clientY);
+    if (m != null) press('p' + e.pointerId, m);
+  });
+  keysEl.addEventListener('pointermove', e => {
+    if (!keysEl.hasPointerCapture(e.pointerId)) return;
+    const m = keyAt(e.clientX, e.clientY);
+    if (m == null) lift('p' + e.pointerId); else press('p' + e.pointerId, m);   // slide = glissando
+  });
+  const up = e => lift('p' + e.pointerId);
+  keysEl.addEventListener('pointerup', up);
+  keysEl.addEventListener('pointercancel', up);
+  keysEl.addEventListener('lostpointercapture', up);
+  keysEl.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------- computer keyboard ----------
+  window.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'KeyZ' || e.code === 'KeyX') { if (!e.repeat) setOctave(octave + (e.code === 'KeyX' ? 1 : -1)); return; }
+    if (!(e.code in KEYMAP)) return;
+    e.preventDefault();
+    if (e.repeat || !$('overlay').hidden) return;
+    initAudio();
+    press('k' + e.code, baseNote() + KEYMAP[e.code]);
+  });
+  window.addEventListener('keyup', e => lift('k' + e.code));
+
+  function setOctave(o) {
+    octave = Math.max(1, Math.min(7, o));
+    $('oct').textContent = octave;
+    buildKeys();
+  }
+  $('oct-down').onclick = () => setOctave(octave - 1);
+  $('oct-up').onclick = () => setOctave(octave + 1);
+
+  // ---------- controls ----------
+  const presetsEl = $('presets');
+  PRESETS.forEach((pr, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = pr.name;
+    b.style.setProperty('--pc', pr.color);
+    b.setAttribute('role', 'radio');
+    b.onclick = () => { initAudio(); setPreset(i); b.blur(); };
+    presetsEl.appendChild(b);
+  });
+
+  function setPreset(i) {
+    preset = PRESETS[i];
+    p = { ...preset };
+    document.documentElement.style.setProperty('--c', p.color);
+    [...presetsEl.children].forEach((b, j) => { b.classList.toggle('on', j === i); b.setAttribute('aria-checked', j === i); });
+    if (preset.octave && preset.octave !== octave) setOctave(preset.octave);
+    else if (!preset.octave && octave < 3) setOctave(4);
+    syncControls();
+    applyGlobal();
+  }
+
+  function syncControls() {
+    ['attack', 'release', 'cutoff', 'q', 'delay'].forEach(k => {
+      $(k).value = MAP[k].from(p[k]);
+      $(k + '-o').textContent = MAP[k].fmt(p[k]);
+    });
+    $('vol').value = volume; $('vol-o').textContent = MAP.vol.fmt(volume);
+    [...$('waves').children].forEach(b => { b.classList.toggle('on', b.dataset.w === p.wave); b.setAttribute('aria-checked', b.dataset.w === p.wave); });
+  }
+
+  ['attack', 'release', 'cutoff', 'q', 'delay', 'vol'].forEach(k => {
+    $(k).addEventListener('input', () => {
+      const v = MAP[k].to(+$(k).value);
+      $(k + '-o').textContent = MAP[k].fmt(v);
+      if (k === 'vol') volume = v; else p[k] = v;
+      if (!ac) return;
+      if (k === 'cutoff' || k === 'q') {
+        const t = ac.currentTime;
+        voices.forEach(vc => {
+          vc.vf.frequency.cancelScheduledValues(t);
+          vc.vf.frequency.setTargetAtTime(cutoffFor(vc.f), t, .02);
+          vc.vf.Q.setTargetAtTime(p.q, t, .02);
+        });
+      }
+      applyGlobal();
+    });
+  });
+
+  $('waves').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    p.wave = b.dataset.w;
+    voices.forEach(vc => vc.oscs.forEach((o, i) => { if (!p.oscs[i] || !p.oscs[i].fixed) o.type = p.wave; }));
+    syncControls(); b.blur();
+  });
+
+  $('tweak').onclick = () => {
+    const on = document.body.classList.toggle('tweak');
+    $('tweak').setAttribute('aria-expanded', on);
+    requestAnimationFrame(resize);
+  };
+
+  // ---------- readout ----------
+  function updateReadout() {
+    const held = [...holds.keys()].sort((a, b) => a - b);
+    $('readout').innerHTML = held.length
+      ? `<b>${held.map(noteName).join(' · ')}</b><br>${mtof(held[0]).toFixed(1)} Hz`
+      : `${preset.name}`;
+  }
+
+  // ---------- oscilloscope ----------
+  const cv = $('scope'), ctx = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1;
+  let scopeBuf = null;
+  let lastFreq = 261.63;      // frequency of the most recent note, sets the zoom
+  let win = 600;              // samples shown across the screen (smoothed)
+  let gain = 3;               // vertical auto-gain (smoothed)
+
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = cv.getBoundingClientRect();
+    W = Math.max(1, Math.round(r.width * dpr)); H = Math.max(1, Math.round(r.height * dpr));
+    cv.width = W; cv.height = H;
+    buildKeys();
+  }
+  window.addEventListener('resize', resize);
+
+  // Pick where to start drawing so the picture holds still, like a real scope's trigger.
+  // Candidates are upward zero-crossings (with hysteresis: the wave must dip below -level
+  // first, so noise doesn't count). Busy waves cross zero more than once per cycle, so we
+  // keep the candidate that best lines up with what was drawn last frame.
+  let prevShown = null;
+  function trigger(buf, n, peak, period) {
+    const lvl = peak * .2, limit = Math.min(buf.length - n, Math.ceil(period * 2.2) + 2);
+    const cands = [];
+    let armed = false;
+    for (let i = 1; i < limit && cands.length < 24; i++) {
+      if (buf[i] < -lvl) armed = true;
+      else if (armed && buf[i - 1] < 0 && buf[i] >= 0) { cands.push(i); armed = false; }
+    }
+    if (!cands.length) return 0;
+    let best = cands[0];
+    if (prevShown && cands.length > 1) {
+      const len = Math.min(n, prevShown.length);
+      let bestScore = -Infinity;
+      for (const c of cands) {
+        let s = 0;
+        for (let i = 0; i < len; i += 3) s += buf[c + i] * prevShown[i];
+        if (s > bestScore) { bestScore = s; best = c; }
+      }
+    }
+    return best;
+  }
+
+  function frame(now) {
+    // fade the last frame instead of clearing it: a phosphor trail
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,.32)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+
+    const mid = H / 2;
+    const pts = [];
+    if (analyser) {
+      analyser.getFloatTimeDomainData(scopeBuf);
+      const sr = ac.sampleRate;
+      // show about 2.5 cycles of the newest note
+      const want = Math.max(256, Math.min(scopeBuf.length / 2, 2.5 * sr / lastFreq));
+      win += (want - win) * .2;
+      const n = Math.round(win);
+      let peak = 0;
+      for (let i = 0; i < scopeBuf.length; i++) { const a = Math.abs(scopeBuf[i]); if (a > peak) peak = a; }
+      const tg = Math.max(1, Math.min(5, .85 / Math.max(peak, 1e-4)));
+      gain += (tg - gain) * (tg < gain ? .3 : .04);
+      const s0 = peak > 1e-3 ? trigger(scopeBuf, n, peak, sr / lastFreq) : 0;
+      prevShown = peak > 1e-3 ? scopeBuf.slice(s0, s0 + n) : null;
+      const step = Math.max(1, Math.floor(n / (W / 1.5)));
+      for (let i = 0; i <= n; i += step) pts.push(i / n * W, mid - scopeBuf[s0 + i] * gain * H * .42);
+    } else {
+      // before audio starts: a slow idle wave so the screen isn't empty
+      const t = now / 1000;
+      for (let x = 0; x <= W; x += 3) {
+        const u = x / W * Math.PI * 2;
+        const y = Math.sin(u * 2.5 + t * 1.3) * .55 + Math.sin(u * 5 + t * 2.1) * .25 * Math.sin(t * .7) + Math.sin(u * 7.5 - t) * .12;
+        pts.push(x, mid - y * H * .28);
+      }
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    // glow = a wide faint stroke, a medium stroke, then a thin hot core
+    ctx.strokeStyle = p.color;
+    ctx.globalAlpha = .12; ctx.lineWidth = 10 * dpr; ctx.stroke();
+    ctx.globalAlpha = .35; ctx.lineWidth = 4 * dpr; ctx.stroke();
+    ctx.globalAlpha = .9; ctx.lineWidth = 1.6 * dpr; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.globalAlpha = .55; ctx.lineWidth = .8 * dpr; ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- start ----------
+  $('start').onclick = () => {
+    initAudio();
+    $('overlay').hidden = true;
+  };
+
+  setPreset(0);
+  resize();
+  updateReadout();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

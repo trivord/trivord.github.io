@@ -1,6 +1,6 @@
 ---
 title: Backgrounds
-order: 3
+order: 4
 selected: false   # hide from the home page's Selected work; still on /work
 year: 2026
 tags: [Particles, Gravity, Canvas]

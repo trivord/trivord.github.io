@@ -1,6 +1,6 @@
 ---
 title: Comet
-order: 1
+order: 2
 year: 2026
 tags: [Game, Physics, Canvas]
 color: "#ff2bd6"

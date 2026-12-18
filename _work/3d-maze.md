@@ -1,6 +1,6 @@
 ---
 title: 3D Maze
-order: 2
+order: 3
 year: 2026
 tags: [Retro, Raycasting, Canvas]
 color: "#ff6a3d"
