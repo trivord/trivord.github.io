@@ -1,0 +1,57 @@
+symbol,name,group
+SPY,S&P 500 ETF,Index
+QQQ,Nasdaq 100 ETF,Index
+DIA,Dow Jones ETF,Index
+IWM,Russell 2000 ETF,Index
+VTI,Total US Market ETF,Index
+AAPL,Apple,Tech
+MSFT,Microsoft,Tech
+NVDA,Nvidia,Tech
+GOOGL,Alphabet,Tech
+AMZN,Amazon,Tech
+META,Meta,Tech
+TSLA,Tesla,Tech
+AVGO,Broadcom,Tech
+AMD,AMD,Tech
+NFLX,Netflix,Tech
+ORCL,Oracle,Tech
+CRM,Salesforce,Tech
+ADBE,Adobe,Tech
+INTC,Intel,Tech
+PLTR,Palantir,Tech
+UBER,Uber,Tech
+SHOP,Shopify,Tech
+ABNB,Airbnb,Tech
+JPM,JPMorgan Chase,Finance
+BAC,Bank of America,Finance
+GS,Goldman Sachs,Finance
+V,Visa,Finance
+MA,Mastercard,Finance
+PYPL,PayPal,Finance
+COIN,Coinbase,Finance
+BRK-B,Berkshire Hathaway,Finance
+WMT,Walmart,Consumer
+COST,Costco,Consumer
+HD,Home Depot,Consumer
+MCD,McDonald's,Consumer
+SBUX,Starbucks,Consumer
+NKE,Nike,Consumer
+DIS,Disney,Consumer
+KO,Coca-Cola,Consumer
+PEP,PepsiCo,Consumer
+PG,Procter & Gamble,Consumer
+JNJ,Johnson & Johnson,Health
+UNH,UnitedHealth,Health
+LLY,Eli Lilly,Health
+PFE,Pfizer,Health
+MRK,Merck,Health
+XOM,ExxonMobil,Energy
+CVX,Chevron,Energy
+BA,Boeing,Industrial
+CAT,Caterpillar,Industrial
+T,AT&T,Telecom
+VZ,Verizon,Telecom
+GLD,Gold ETF,Other
+TLT,20+ Year Treasury ETF,Other
+BTC-USD,Bitcoin,Crypto
+ETH-USD,Ethereum,Crypto

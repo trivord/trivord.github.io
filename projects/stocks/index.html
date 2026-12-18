@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stock Signals — Tyler Rivord</title>
+<meta name="description" content="Pick a stock and see whether six classic trading strategies say buy or sell today, with a chart and a backtest for each one.">
+<meta name="theme-color" content="#05060c">
+<style>
+  :root { --c: #00f0ff; --bg: #05060c; --panel: #0a0c18; --line: #22263a; --line2: #3a3f5c; --text: #e4e6f0; --dim: #8d92ad;
+    --buy: #39ff14; --sell: #ff3d71; --neutral: #8d92ad; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button, input { font: inherit; color: inherit; }
+
+  /* ---------- top bar ---------- */
+  .top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; max-width: 1180px; margin: 0 auto; }
+  .title { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; margin-right: auto; }
+  .title span { color: var(--c); text-shadow: 0 0 12px var(--c); transition: color .3s, text-shadow .3s; }
+  .btn { font-size: 14px; color: var(--text); background: rgba(5, 6, 12, .8); border: 1px solid var(--line2);
+    border-radius: 999px; padding: 7px 14px; cursor: pointer; text-decoration: none; white-space: nowrap; line-height: 1.2; }
+  .btn:hover { border-color: var(--c); color: var(--c); }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 4px 16px 28px; display: flex; flex-direction: column; gap: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  h2, h3 { margin: 0; letter-spacing: -0.01em; }
+  .kicker { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+
+  /* ---------- ticker picker + quote ---------- */
+  .picker { display: grid; grid-template-columns: minmax(240px, 360px) 1fr; gap: 16px 24px; align-items: center; }
+  .combo { position: relative; }
+  .combo input { width: 100%; background: #04050a; border: 1px solid var(--line2); border-radius: 12px; padding: 12px 14px 12px 40px;
+    font-size: 16px; outline: none; transition: border-color .15s, box-shadow .15s; }
+  .combo input:focus { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 20%, transparent); }
+  .combo input::placeholder { color: #6c7194; }
+  .combo svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; color: #6c7194; pointer-events: none; }
+  .list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none;
+    max-height: min(360px, 55vh); overflow-y: auto; background: #0b0d1b; border: 1px solid var(--line2); border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .6); }
+  .list[hidden] { display: none; }
+  .list li { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .list li b { min-width: 64px; font-weight: 600; }
+  .list li span { color: #b8bcd4; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list li small { color: #6c7194; font-size: 12px; }
+  .list li.on, .list li:hover { background: #171b33; }
+  .list li.on b { color: var(--c); }
+  .list .empty { color: var(--dim); cursor: default; }
+
+  .quote { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 18px; }
+  .quote .sym { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .quote .name { color: #b8bcd4; font-size: 16px; }
+  .quote .px { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .quote .chg { font-size: 15px; font-variant-numeric: tabular-nums; margin-left: 6px; font-weight: 500; }
+  .quote .asof { flex-basis: 100%; color: var(--dim); font-size: 13px; }
+  .up { color: var(--buy); } .down { color: var(--sell); }
+
+  /* ---------- strategy cards ---------- */
+  .strat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tally { margin: 0; font-size: 14px; color: var(--dim); display: flex; gap: 14px; }
+  .tally b { font-variant-numeric: tabular-nums; }
+  .strats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+  .strat { --a: #00f0ff; text-align: left; background: #04050a; border: 1px solid var(--line2); border-radius: 12px; padding: 12px;
+    cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0; transition: border-color .15s, box-shadow .15s, transform .15s; }
+  .strat:hover { border-color: var(--a); }
+  .strat[aria-selected="true"] { border-color: var(--a); box-shadow: 0 0 0 1px var(--a), 0 0 22px color-mix(in srgb, var(--a) 28%, transparent); }
+  .strat .nm { font-weight: 600; font-size: 15px; }
+  .strat .ds { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .strat .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .badge { --v: var(--neutral); display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .06em; padding: 3px 9px; border-radius: 999px;
+    color: var(--v); border: 1px solid var(--v); background: color-mix(in srgb, var(--v) 12%, transparent); }
+  .badge.buy { --v: var(--buy); } .badge.sell { --v: var(--sell); }
+  .badge.solid { background: var(--v); color: var(--bg); box-shadow: 0 0 18px color-mix(in srgb, var(--v) 45%, transparent); }
+  .new { font-size: 11px; color: #ffd84d; font-weight: 600; letter-spacing: .04em; }
+
+  /* ---------- detail + chart ---------- */
+  .main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .verdict { display: flex; gap: 14px; align-items: flex-start; }
+  .verdict .badge { font-size: 18px; padding: 7px 16px; flex: none; }
+  .verdict h3 { font-size: 19px; line-height: 1.3; }
+  .verdict p { margin: 6px 0 0; color: #b8bcd4; line-height: 1.5; font-size: 15px; }
+  .rule { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px; line-height: 1.5; }
+  .rule b { color: var(--text); font-weight: 600; }
+
+  .chart-panel { padding: 12px 12px 8px; }
+  .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 2px 4px 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .legend .tri { font-style: normal; font-size: 11px; margin-right: 4px; }
+  .ranges { display: flex; border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; }
+  .ranges button { background: transparent; border: 0; color: var(--dim); padding: 5px 11px; cursor: pointer; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ranges button + button { border-left: 1px solid var(--line2); }
+  .ranges button[aria-pressed="true"] { background: var(--c); color: var(--bg); font-weight: 600; }
+  .chart-wrap { position: relative; touch-action: pan-y; }
+  canvas { display: block; width: 100%; }
+  .tip { position: absolute; top: 8px; z-index: 5; pointer-events: none; background: rgba(8, 10, 20, .94); border: 1px solid var(--line2);
+    border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.55; font-variant-numeric: tabular-nums; min-width: 150px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+  .tip[hidden] { display: none; }
+  .tip .d { color: var(--dim); margin-bottom: 2px; }
+  .tip div { display: flex; justify-content: space-between; gap: 14px; }
+  .tip span:first-child { color: var(--dim); }
+
+  /* ---------- backtest ---------- */
+  .bt h3 { font-size: 16px; margin-bottom: 4px; }
+  .bt .sub { margin: 0 0 12px; color: var(--dim); font-size: 13px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .stat { background: #04050a; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .stat small { display: block; color: var(--dim); font-size: 12px; margin-bottom: 2px; }
+  .stat b { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .stat em { display: block; font-style: normal; font-size: 12px; color: var(--dim); margin-top: 1px; }
+  .eq-legend { margin-bottom: 6px; }
+  .bt .note { margin: 10px 0 0; color: #6c7194; font-size: 12px; line-height: 1.5; }
+
+  .fine { color: #6c7194; font-size: 12px; line-height: 1.6; text-align: center; margin: 4px 0 0; }
+  .fine a { color: var(--dim); }
+  .msg { text-align: center; padding: 40px 16px; color: var(--dim); line-height: 1.6; }
+  .msg b { color: var(--text); }
+  .loading .main, .loading .strats { opacity: .45; transition: opacity .2s; }
+
+  /* ---------- smaller screens ---------- */
+  @media (max-width: 1060px) {
+    .strats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .main { grid-template-columns: minmax(0, 1fr); }
+    .bt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 18px; align-items: start; }
+  }
+  @media (max-width: 700px) {
+    .top { padding: 8px 12px; }
+    .title { font-size: 16px; }
+    .btn { font-size: 13px; padding: 6px 11px; }
+    .wrap { padding: 2px 12px 24px; gap: 12px; }
+    .panel { padding: 14px 12px; }
+    .picker { grid-template-columns: 1fr; }
+    .quote .sym { font-size: 26px; }
+    .strats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .strat { padding: 10px; }
+    .verdict { flex-direction: column; gap: 10px; }
+    .verdict .badge { font-size: 16px; padding: 6px 14px; }
+    .verdict h3 { font-size: 17px; }
+    .chart-panel { padding: 10px 6px 6px; }
+    .ranges button { padding: 5px 9px; }
+    .bt-grid { display: block; }
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="title">Stock <span>Signals</span></div>
+  <a class="btn" href="/work/stocks/">Exit</a>
+</div>
+
+<main class="wrap" id="app">
+  <section class="panel picker">
+    <div class="combo">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5" stroke-linecap="round"/></svg>
+      <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list"
+        aria-label="Search for a stock" placeholder="Search a stock or ETF" autocomplete="off" spellcheck="false" autocapitalize="characters">
+      <ul class="list" id="list" role="listbox" hidden></ul>
+    </div>
+    <div class="quote" id="quote" aria-live="polite"></div>
+  </section>
+
+  <section class="panel">
+    <div class="strat-head">
+      <h2 class="kicker" style="margin:0">Today's signals</h2>
+      <p class="tally" id="tally"></p>
+    </div>
+    <div class="strats" id="strats" role="tablist" aria-label="Strategies"></div>
+  </section>
+
+  <div class="main">
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+      <section class="panel" id="detail" role="tabpanel">
+        <div class="verdict"><span class="badge solid" id="v-badge"></span><div><h3 id="v-head"></h3><p id="v-why"></p></div></div>
+        <p class="rule" id="v-rule"></p>
+      </section>
+      <section class="panel chart-panel">
+        <div class="chart-head">
+          <div class="legend" id="legend"></div>
+          <div class="ranges" id="ranges" role="group" aria-label="Time range"></div>
+        </div>
+        <div class="chart-wrap" id="chart-wrap">
+          <canvas id="chart" aria-label="Price chart"></canvas>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel bt">
+      <div class="bt-grid">
+        <div>
+          <h3>If you'd followed this rule</h3>
+          <p class="sub" id="bt-sub"></p>
+          <div class="stats" id="stats"></div>
+        </div>
+        <div>
+          <div class="legend eq-legend" id="eq-legend"></div>
+          <canvas id="equity" aria-label="Growth of $100: strategy versus buy and hold"></canvas>
+          <p class="note">Growth of $100. Trades happen at the closing price on the day of each signal. Includes dividends, but no fees or taxes.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <p class="fine">Prices from Yahoo Finance, updated after each US market close. These are textbook rules run by a computer, made for fun and learning.
+    They are not financial advice, and a rule that worked in the past can stop working.</p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const DATA = 'data/';
+  const COLORS = { buy: '#39ff14', sell: '#ff3d71', neutral: '#8d92ad', price: '#e4e6f0', grid: 'rgba(120,130,170,.12)', axis: '#6c7194' };
+  const RANGES = [['3M', 3], ['6M', 6], ['1Y', 12], ['2Y', 24], ['5Y', 60]];
+
+  // ---------- math ----------
+  const nanArr = n => new Array(n).fill(NaN);
+  const ok = Number.isFinite;
+
+  function sma(a, n) {
+    const o = nanArr(a.length); let s = 0;
+    for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; }
+    return o;
+  }
+  // Exponential average, seeded with the simple average of the first n values (skips a NaN prefix).
+  function ema(a, n) {
+    const o = nanArr(a.length), k = 2 / (n + 1);
+    const start = a.findIndex(ok);
+    if (start < 0 || start + n > a.length) return o;
+    let prev = 0;
+    for (let i = start; i < start + n; i++) prev += a[i] / n;
+    o[start + n - 1] = prev;
+    for (let i = start + n; i < a.length; i++) { prev = a[i] * k + prev * (1 - k); o[i] = prev; }
+    return o;
+  }
+  function stdev(a, n, mean) {
+    const o = nanArr(a.length);
+    for (let i = n - 1; i < a.length; i++) {
+      let s = 0; for (let j = i - n + 1; j <= i; j++) s += (a[j] - mean[i]) ** 2;
+      o[i] = Math.sqrt(s / n);
+    }
+    return o;
+  }
+  // Wilder's RSI.
+  function rsi(c, n = 14) {
+    const o = nanArr(c.length);
+    if (c.length <= n) return o;
+    let g = 0, l = 0;
+    for (let i = 1; i <= n; i++) { const d = c[i] - c[i - 1]; g += Math.max(d, 0) / n; l += Math.max(-d, 0) / n; }
+    const val = () => l === 0 ? 100 : 100 - 100 / (1 + g / l);
+    o[n] = val();
+    for (let i = n + 1; i < c.length; i++) {
+      const d = c[i] - c[i - 1];
+      g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n;
+      o[i] = val();
+    }
+    return o;
+  }
+  // Highest high / lowest low of the n days BEFORE each day (so today can break it).
+  function priorExtreme(a, n, fn) {
+    const o = nanArr(a.length);
+    for (let i = n; i < a.length; i++) { let m = a[i - n]; for (let j = i - n + 1; j < i; j++) m = fn(m, a[j]); o[i] = m; }
+    return o;
+  }
+  // Run a buy/sell rule through every day. enter(i) / exit(i) decide; NaN while the indicator warms up.
+  function stateMachine(n, ready, enter, exit) {
+    const pos = nanArr(n); let p = 0;
+    for (let i = 0; i < n; i++) {
+      if (!ready(i)) continue;
+      if (p === 0 && enter(i)) p = 1; else if (p === 1 && exit(i)) p = 0;
+      pos[i] = p;
+    }
+    return pos;
+  }
+  // First day of the current streak where test(i) stays the same as on the last day.
+  function streakStart(test, L) {
+    const v = test(L); let j = L;
+    while (j > 0 && test(j - 1) === v) j--;
+    return j;
+  }
+
+  // ---------- formatting ----------
+  let D = null; // current ticker data
+  const money = (v, digits) => {
+    if (!ok(v)) return '–';
+    const d = digits ?? (Math.abs(v) < 5 ? 4 : Math.abs(v) >= 10000 ? 0 : 2);
+    return '$' + v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  };
+  const pct = (v, d = 1) => ok(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toFixed(d) + '%' : '–';
+  const num = (v, d = 1) => ok(v) ? (v < 0 ? '−' : '') + Math.abs(v).toFixed(d) : '–';
+  const toDate = t => new Date(t + 'T00:00:00Z');
+  const fmtDate = (t, opt = { month: 'short', day: 'numeric', year: 'numeric' }) => toDate(t).toLocaleDateString('en-US', { timeZone: 'UTC', ...opt });
+  const ago = i => { const n = D.c.length - 1 - i; return n === 0 ? 'today' : n === 1 ? '1 trading day ago' : `${n} trading days ago`; };
+  const when = i => `${fmtDate(D.t[i])} (${ago(i)})`;
+
+  // ---------- strategies ----------
+  // Each compute(d) returns:
+  //   pos       1 = holding, 0 = out, NaN = not enough history yet (drives markers + backtest)
+  //   lines     overlays on the price chart; bands = shaded areas between two lines
+  //   osc       optional lower panel
+  //   verdict() what the rule says on the latest day: { v: 'buy'|'sell'|'neutral', since, head, why }
+  //   tip(i)    extra rows for the hover tooltip
+  const STRATS = [
+    {
+      id: 'trend', name: 'Golden cross', desc: '50 vs 200-day average', color: '#00f0ff',
+      rule: '<b>Trend following.</b> Buy when the 50-day moving average crosses above the 200-day average (a "golden cross") and sell when it crosses back below (a "death cross"). Slow, but it keeps you out of most long slides.',
+      compute(d) {
+        const f = sma(d.c, 50), s = sma(d.c, 200), L = d.c.length - 1;
+        const pos = d.c.map((_, i) => ok(s[i]) ? (f[i] > s[i] ? 1 : 0) : NaN);
+        return {
+          pos, lines: [{ label: '50-day avg', color: '#00f0ff', data: f }, { label: '200-day avg', color: '#ff2bd6', data: s }],
+          verdict() {
+            if (!ok(s[L])) return none('the 200-day average needs 200 days of prices');
+            const up = pos[L] === 1, since = streakStart(i => pos[i], L);
+            const gap = f[L] / s[L] - 1;
+            return { v: up ? 'buy' : 'sell', since,
+              head: up ? 'Uptrend: the 50-day average is above the 200-day.' : 'Downtrend: the 50-day average is below the 200-day.',
+              why: `The 50-day average is ${money(f[L])} and the 200-day is ${money(s[L])}, a gap of ${pct(gap)}. ` +
+                (ok(pos[since - 1]) ? `It crossed ${up ? 'above' : 'below'} on ${when(since)}.` : `It has been ${up ? 'above' : 'below'} for all of the price history here.`) };
+          },
+          tip: i => [['50-day', money(f[i]), '#00f0ff'], ['200-day', money(s[i]), '#ff2bd6']],
+        };
+      },
+    },
+    {
+      id: 'macd', name: 'MACD', desc: 'Momentum crossover', color: '#ff2bd6',
+      rule: '<b>Momentum.</b> MACD is the 12-day exponential average minus the 26-day one. Buy when it crosses above its own 9-day average (the signal line), sell when it crosses below. Quick to react, so it flips more often.',
+      compute(d) {
+        const e12 = ema(d.c, 12), e26 = ema(d.c, 26), L = d.c.length - 1;
+        const m = d.c.map((_, i) => e12[i] - e26[i]);
+        const sig = ema(m, 9), hist = m.map((v, i) => v - sig[i]);
+        const pos = m.map((v, i) => ok(sig[i]) ? (v > sig[i] ? 1 : 0) : NaN);
+        return {
+          pos, lines: [],
+          osc: { label: 'MACD', lines: [{ label: 'MACD', color: '#00f0ff', data: m }, { label: 'Signal', color: '#ff2bd6', data: sig }], hist, zero: true, fmt: v => num(v, 2) },
+          verdict() {
+            if (!ok(sig[L])) return none('MACD needs about 35 days of prices');
+            const up = pos[L] === 1, since = streakStart(i => pos[i], L);
+            return { v: up ? 'buy' : 'sell', since,
+              head: up ? 'MACD is above its signal line: momentum is building.' : 'MACD is below its signal line: momentum is fading.',
+              why: `MACD is ${num(m[L], 2)} and the signal line is ${num(sig[L], 2)}. It crossed ${up ? 'above' : 'below'} on ${when(since)}. ` +
+                (m[L] > 0 ? 'Both are above zero, so the short-term trend is still up.' : 'MACD is below zero, so the short-term trend is still down.') };
+          },
+          tip: i => [['MACD', num(m[i], 2), '#00f0ff'], ['Signal', num(sig[i], 2), '#ff2bd6']],
+        };
+      },
+    },
+    {
+      id: 'rsi', name: 'RSI', desc: 'Oversold below 30', color: '#ffb020',
+      rule: '<b>Mean reversion.</b> RSI scores the last 14 days of gains against losses from 0 to 100. Below 30 the stock is "oversold" and the rule buys, expecting a bounce. Above 70 it is "overbought" and the rule sells.',
+      compute(d) {
+        const r = rsi(d.c), L = d.c.length - 1;
+        const pos = stateMachine(d.c.length, i => ok(r[i]), i => r[i] < 30, i => r[i] > 70);
+        const zone = i => r[i] < 30 ? 'buy' : r[i] > 70 ? 'sell' : 'neutral';
+        return {
+          pos, lines: [],
+          osc: { label: 'RSI (14)', lines: [{ label: 'RSI', color: '#ffb020', data: r }], levels: [30, 70], range: [0, 100], fmt: v => num(v, 0) },
+          verdict() {
+            if (!ok(r[L])) return none('RSI needs 15 days of prices');
+            const v = zone(L), since = streakStart(zone, L);
+            const head = v === 'buy' ? `Oversold: RSI is ${num(r[L], 0)}, under 30.` : v === 'sell' ? `Overbought: RSI is ${num(r[L], 0)}, over 70.` : `No signal: RSI is ${num(r[L], 0)}, between 30 and 70.`;
+            let why = v === 'neutral' ? '' : `It has been ${v === 'buy' ? 'under 30' : 'over 70'} since ${when(since)}. `;
+            const last = lastEvent(pos, L);
+            if (v === 'neutral') why += last ? `The last signal was a ${last.type} on ${when(last.i)}, ` + (pos[L] === 1 ? 'so the rule is still holding, waiting for RSI to reach 70.' : 'so the rule is out, waiting for RSI to drop under 30.') : 'RSI has stayed between 30 and 70 for this whole history.';
+            else why += v === 'buy' ? 'Stocks this beaten up often bounce, but not always.' : 'Stocks this stretched often cool off, but strong ones can stay overbought for weeks.';
+            return { v, since, head, why };
+          },
+          tip: i => [['RSI', num(r[i], 1), '#ffb020']],
+        };
+      },
+    },
+    {
+      id: 'boll', name: 'Bollinger', desc: '20-day bands, 2σ', color: '#a259ff',
+      rule: '<b>Mean reversion.</b> The bands sit two standard deviations above and below the 20-day average, so the price is outside them only about 5% of the time. A close below the lower band is a buy, a close above the upper band is a sell.',
+      compute(d) {
+        const mid = sma(d.c, 20), sd = stdev(d.c, 20, mid), L = d.c.length - 1;
+        const up = mid.map((m, i) => m + 2 * sd[i]), lo = mid.map((m, i) => m - 2 * sd[i]);
+        const pos = stateMachine(d.c.length, i => ok(mid[i]), i => d.c[i] < lo[i], i => d.c[i] > up[i]);
+        const zone = i => d.c[i] < lo[i] ? 'buy' : d.c[i] > up[i] ? 'sell' : 'neutral';
+        return {
+          pos, bands: [{ upper: up, lower: lo, color: '#a259ff' }],
+          lines: [{ label: 'Upper / lower band', color: '#a259ff', data: up }, { label: '', color: '#a259ff', data: lo }, { label: '20-day avg', color: '#a259ff', data: mid, dash: [4, 4], alpha: .6 }],
+          verdict() {
+            if (!ok(mid[L])) return none('the bands need 20 days of prices');
+            const v = zone(L), since = streakStart(zone, L);
+            const b = (d.c[L] - lo[L]) / (up[L] - lo[L]);
+            const head = v === 'buy' ? 'Closed below the lower band: unusually cheap for the last month.' : v === 'sell' ? 'Closed above the upper band: unusually stretched for the last month.' : 'No signal: the price is inside the bands.';
+            let why = `The close was ${money(d.c[L])}, with the bands at ${money(lo[L])} and ${money(up[L])}`;
+            why += v === 'neutral' ? `, so it sits ${Math.round(b * 100)}% of the way from the lower band to the upper one. ` : `. It has been outside the band since ${when(since)}. `;
+            const last = lastEvent(pos, L);
+            if (v === 'neutral' && last) why += `The last signal was a ${last.type} on ${when(last.i)}.`;
+            return { v, since, head, why };
+          },
+          tip: i => [['Upper', money(up[i]), '#a259ff'], ['Lower', money(lo[i]), '#a259ff']],
+        };
+      },
+    },
+    {
+      id: 'breakout', name: 'Breakout', desc: '20-day high, 10-day low', color: '#ff8a3d',
+      rule: '<b>Trend following</b> in the style of the 1980s "Turtle" traders. Buy when the price closes above its highest point of the last 20 days. Sell when it closes below its lowest point of the last 10 days.',
+      compute(d) {
+        const hi = priorExtreme(d.h, 20, Math.max), lo = priorExtreme(d.l, 10, Math.min), L = d.c.length - 1;
+        const pos = stateMachine(d.c.length, i => ok(hi[i]) && ok(lo[i]), i => d.c[i] > hi[i], i => d.c[i] < lo[i]);
+        return {
+          pos, bands: [{ upper: hi, lower: lo, color: '#ff8a3d' }],
+          lines: [{ label: '20-day high', color: '#ff8a3d', data: hi }, { label: '10-day low', color: '#ffd84d', data: lo }],
+          verdict() {
+            if (!ok(hi[L])) return none('it needs 20 days of prices');
+            const v = pos[L] === 1 ? 'buy' : 'sell', since = streakStart(i => pos[i], L);
+            const started = ok(pos[since - 1]);
+            return v === 'buy'
+              ? { v, since, head: 'In a breakout: the price broke above its 20-day high.',
+                  why: `${started ? `It broke out on ${when(since)}` : 'It has been in a breakout for this whole history'} and hasn't closed below its 10-day low since. The rule sells on a close under ${money(lo[L])}.` }
+              : { v, since, head: 'No breakout: the rule is out of the stock.',
+                  why: `${started ? `It sold on ${when(since)}, when the price closed under its 10-day low. ` : ''}A close above ${money(hi[L])}, the 20-day high, would be a new buy. The last close was ${money(d.c[L])}.` };
+          },
+          tip: i => [['20-day high', money(hi[i]), '#ff8a3d'], ['10-day low', money(lo[i]), '#ffd84d']],
+        };
+      },
+    },
+    {
+      id: 'mom', name: 'Momentum', desc: 'Up over the past year?', color: '#4dd8ff',
+      rule: '<b>Momentum.</b> Own the stock if it is up over the past 12 months, not counting the most recent month (which tends to reverse). Stay out if it is down. A favorite of academic studies.',
+      compute(d) {
+        const n = d.c.length, L = n - 1;
+        const perYear = Math.round(L / ((toDate(d.t[L]) - toDate(d.t[0])) / 31557600000)) || 252;
+        const back = perYear, skip = Math.round(perYear / 12);
+        const m = d.c.map((_, i) => i >= back ? d.c[i - skip] / d.c[i - back] - 1 : NaN);
+        const pos = m.map(v => ok(v) ? (v > 0 ? 1 : 0) : NaN);
+        return {
+          pos, lines: [],
+          osc: { label: '12-month return, skipping the last month', lines: [{ label: 'Return', color: '#4dd8ff', data: m }], zero: true, fmt: v => pct(v, 0) },
+          verdict() {
+            if (!ok(m[L])) return none('it needs a year of prices');
+            const v = pos[L] === 1 ? 'buy' : 'sell', since = streakStart(i => pos[i], L);
+            const lastMonth = d.c[L] / d.c[L - skip] - 1;
+            return { v, since,
+              head: v === 'buy' ? `Positive momentum: up ${pct(m[L]).slice(1)} over the past year.` : `Negative momentum: down ${pct(m[L]).slice(1)} over the past year.`,
+              why: `From ${fmtDate(d.t[L - back])} to ${fmtDate(d.t[L - skip])} the price went from ${money(d.c[L - back])} to ${money(d.c[L - skip])}. ` +
+                `The most recent month (${pct(lastMonth)}) is left out on purpose. ` + (ok(pos[since - 1]) ? `Momentum turned ${v === 'buy' ? 'positive' : 'negative'} on ${when(since)}.` : '') };
+          },
+          tip: i => [['12-1 return', pct(m[i]), '#4dd8ff']],
+        };
+      },
+    },
+  ];
+  const none = reason => ({ v: 'neutral', since: null, head: 'Not enough history yet.', why: `This rule can't run yet: ${reason}.` });
+
+  function events(pos, a = 0, b = pos.length - 1) {
+    const out = [];
+    for (let i = Math.max(1, a); i <= b; i++)
+      if (ok(pos[i]) && ok(pos[i - 1]) && pos[i] !== pos[i - 1]) out.push({ i, type: pos[i] ? 'buy' : 'sell' });
+    return out;
+  }
+  const lastEvent = (pos, L) => events(pos, 0, L).pop() || null;
+
+  // ---------- backtest ----------
+  function backtest(c, pos, a, L) {
+    let eq = 1, bh = 1, peakE = 1, peakB = 1, ddE = 0, ddB = 0, held = 0, trades = pos[a] === 1 ? 1 : 0;
+    const curveE = [1], curveB = [1];
+    for (let i = a + 1; i <= L; i++) {
+      const r = c[i] / c[i - 1] - 1, p = pos[i - 1] === 1 ? 1 : 0;
+      eq *= 1 + p * r; bh *= 1 + r; held += p;
+      if (pos[i] === 1 && pos[i - 1] === 0) trades++;
+      peakE = Math.max(peakE, eq); peakB = Math.max(peakB, bh);
+      ddE = Math.min(ddE, eq / peakE - 1); ddB = Math.min(ddB, bh / peakB - 1);
+      curveE.push(eq); curveB.push(bh);
+    }
+    return { ret: eq - 1, bh: bh - 1, ddE, ddB, trades, held: held / Math.max(1, L - a), curveE, curveB };
+  }
+
+  // ---------- state ----------
+  const params = new URLSearchParams(location.search);
+  const state = {
+    sym: (params.get('t') || 'SPY').toUpperCase(),
+    strat: STRATS.some(s => s.id === params.get('s')) ? params.get('s') : 'trend',
+    range: RANGES.some(r => r[0] === params.get('r')) ? params.get('r') : '1Y',
+    hover: null,
+  };
+  let INDEX = [], results = {};
+  const cache = new Map();
+
+  function syncUrl() {
+    const p = new URLSearchParams({ t: state.sym, s: state.strat, r: state.range });
+    history.replaceState(null, '', '?' + p);
+  }
+
+  // ---------- ticker search ----------
+  const q = $('q'), list = $('list');
+  let matches = [], active = 0;
+  function search(text) {
+    const s = text.trim().toUpperCase();
+    if (!s) return INDEX.slice();
+    const starts = [], has = [];
+    for (const t of INDEX) {
+      if (t.s.startsWith(s)) starts.push(t);
+      else if (t.n.toUpperCase().includes(s) || t.g.toUpperCase() === s || t.s.includes(s)) has.push(t);
+    }
+    return starts.concat(has);
+  }
+  function renderList() {
+    matches = search(q.value); active = Math.min(active, Math.max(0, matches.length - 1));
+    list.innerHTML = matches.length ? matches.map((t, i) =>
+      `<li role="option" id="opt-${i}" data-s="${t.s}" class="${i === active ? 'on' : ''}" aria-selected="${i === active}"><b>${t.s}</b><span>${t.n}</span><small>${t.g}</small></li>`).join('')
+      : '<li class="empty">No match. Try a ticker like AAPL or a name like Apple.</li>';
+    q.setAttribute('aria-activedescendant', matches.length ? 'opt-' + active : '');
+    list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  function openList(open) {
+    list.hidden = !open; q.setAttribute('aria-expanded', open);
+    if (open) { active = 0; renderList(); }
+  }
+  function choose(sym) { q.value = ''; openList(false); q.blur(); load(sym); }
+  q.addEventListener('focus', () => openList(true));
+  q.addEventListener('input', () => { active = 0; list.hidden ? openList(true) : renderList(); });
+  q.addEventListener('blur', () => setTimeout(() => openList(false), 120));
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (list.hidden) return openList(true);
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % Math.max(1, matches.length); renderList();
+    } else if (e.key === 'Enter') { e.preventDefault(); if (matches[active]) choose(matches[active].s); }
+    else if (e.key === 'Escape') { q.value = ''; openList(false); q.blur(); }
+  });
+  list.addEventListener('pointerdown', e => { const li = e.target.closest('li[data-s]'); if (li) { e.preventDefault(); choose(li.dataset.s); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); }
+  });
+
+  // ---------- rendering ----------
+  const strat = () => STRATS.find(s => s.id === state.strat);
+  const rangeStart = () => {
+    const months = RANGES.find(r => r[0] === state.range)[1], end = toDate(D.t[D.t.length - 1]);
+    const start = new Date(end); start.setUTCMonth(start.getUTCMonth() - months);
+    const iso = start.toISOString().slice(0, 10);
+    const i = D.t.findIndex(t => t >= iso);
+    return Math.max(0, i);
+  };
+
+  function renderQuote() {
+    const L = D.c.length - 1, chg = D.c[L] / D.c[L - 1] - 1;
+    const info = INDEX.find(t => t.s === D.s);
+    $('quote').innerHTML = `<span class="sym">${D.s}</span><span class="name">${D.n}</span>
+      <span class="px">${money(D.c[L])}<span class="chg ${chg >= 0 ? 'up' : 'down'}">${pct(chg, 2)}</span></span>
+      <span class="asof">Close on ${fmtDate(D.t[L], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}${info?.g ? ' · ' + info.g : ''}</span>`;
+    document.title = `${D.s} signals — Stock Signals`;
+  }
+
+  function renderStrats() {
+    const L = D.c.length - 1, counts = { buy: 0, sell: 0, neutral: 0 };
+    $('strats').innerHTML = STRATS.map(s => {
+      const v = results[s.id].verdict; counts[v.v]++;
+      // NEW = the signal started in the last 5 trading days (and not just because the price history starts there)
+      const fresh = v.v !== 'neutral' && v.since > 0 && L - v.since < 5 && ok(results[s.id].pos[v.since - 1]);
+      return `<button class="strat" role="tab" style="--a:${s.color}" data-id="${s.id}" aria-selected="${s.id === state.strat}">
+        <span class="nm">${s.name}</span><span class="ds">${s.desc}</span>
+        <span class="row"><span class="badge ${v.v}">${v.v.toUpperCase()}</span>${fresh ? '<span class="new">NEW</span>' : ''}</span></button>`;
+    }).join('');
+    $('tally').innerHTML = `<span><b class="up">${counts.buy}</b> buy</span><span><b class="down">${counts.sell}</b> sell</span><span><b>${counts.neutral}</b> neutral</span>`;
+  }
+  $('strats').addEventListener('click', e => {
+    const b = e.target.closest('.strat'); if (!b) return;
+    state.strat = b.dataset.id; syncUrl(); renderStrats(); renderDetail();
+  });
+
+  function renderDetail() {
+    const s = strat(), r = results[s.id], v = r.verdict;
+    document.documentElement.style.setProperty('--c', s.color);
+    const b = $('v-badge'); b.className = 'badge solid ' + v.v; b.textContent = v.v.toUpperCase();
+    $('v-head').textContent = v.head; $('v-why').textContent = v.why; $('v-rule').innerHTML = s.rule;
+    const items = r.lines.filter(l => l.label).map(l => `<span><i style="background:${l.color};opacity:${l.alpha ?? 1}"></i>${l.label}</span>`);
+    if (r.osc) items.push(...r.osc.lines.map(l => `<span><i style="background:${l.color}"></i>${l.label}</span>`));
+    items.unshift(`<span><i style="background:${COLORS.price}"></i>Price</span>`);
+    items.push(`<span><em class="tri" style="color:${COLORS.buy}">▲</em>Buy</span><span><em class="tri" style="color:${COLORS.sell}">▼</em>Sell</span>`);
+    $('legend').innerHTML = items.join('');
+    $('ranges').innerHTML = RANGES.map(([k]) => `<button type="button" data-r="${k}" aria-pressed="${k === state.range}">${k}</button>`).join('');
+    drawChart(); renderBacktest();
+  }
+  $('ranges').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.range = b.dataset.r; syncUrl(); renderDetail();
+  });
+
+  function renderBacktest() {
+    const s = strat(), r = results[s.id], a = rangeStart(), L = D.c.length - 1;
+    const bt = backtest(D.c, r.pos, a, L);
+    const label = { '3M': '3 months', '6M': '6 months', '1Y': 'year', '2Y': '2 years', '5Y': '5 years' }[state.range];
+    $('bt-sub').textContent = `Over the last ${label}, since ${fmtDate(D.t[a])}.`;
+    const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+    $('stats').innerHTML = `
+      <div class="stat"><small>This rule</small><b class="${cls(bt.ret)}">${pct(bt.ret)}</b></div>
+      <div class="stat"><small>Buy and hold</small><b class="${cls(bt.bh)}">${pct(bt.bh)}</b></div>
+      <div class="stat"><small>Worst drop</small><b>${pct(bt.ddE, 0)}</b><em>Buy and hold: ${pct(bt.ddB, 0)}</em></div>
+      <div class="stat"><small>Trades</small><b>${bt.trades}</b><em>In the market ${Math.round(bt.held * 100)}% of days</em></div>`;
+    $('eq-legend').innerHTML = `<span><i style="background:${s.color}"></i>This rule</span><span><i style="background:rgba(228,230,240,.55)"></i>Buy and hold</span>`;
+    drawEquity(bt, s.color);
+  }
+
+  // ---------- canvas helpers ----------
+  function setup(canvas, h) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = canvas.clientWidth;
+    canvas.style.height = h + 'px';
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    return { ctx, w, h };
+  }
+  function niceTicks(lo, hi, count) {
+    const span = hi - lo || 1, raw = span / count, mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+    const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+    return out;
+  }
+  function path(ctx, data, a, L, X, Y) {
+    ctx.beginPath(); let pen = false;
+    for (let i = a; i <= L; i++) {
+      if (!ok(data[i])) { pen = false; continue; }
+      pen ? ctx.lineTo(X(i), Y(data[i])) : ctx.moveTo(X(i), Y(data[i])); pen = true;
+    }
+  }
+  function glowLine(ctx, data, a, L, X, Y, color, width, glow = true, alpha = 1, dash) {
+    path(ctx, data, a, L, X, Y);
+    ctx.lineJoin = 'round'; ctx.strokeStyle = color; ctx.setLineDash(dash || []);
+    if (glow) { ctx.globalAlpha = .18 * alpha; ctx.lineWidth = width * 3.5; ctx.stroke(); }
+    ctx.globalAlpha = alpha; ctx.lineWidth = width; ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+  }
+  function xLabels(ctx, a, L, X, y, w) {
+    const span = (toDate(D.t[L]) - toDate(D.t[a])) / 86400000;
+    const yearly = span > 800;
+    ctx.fillStyle = COLORS.axis; ctx.font = '11px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    let lastX = -1e9; const minGap = w < 500 ? 56 : 70;
+    for (let i = a + 1; i <= L; i++) {
+      const prev = D.t[i - 1], cur = D.t[i];
+      const newMonth = prev.slice(0, 7) !== cur.slice(0, 7), newYear = prev.slice(0, 4) !== cur.slice(0, 4);
+      if (!(yearly ? newYear : newMonth)) continue;
+      const x = X(i); if (x - lastX < minGap) continue;
+      const lab = newYear ? cur.slice(0, 4) : fmtDate(cur, { month: 'short' });
+      ctx.fillText(lab, x, y); lastX = x;
+      ctx.fillStyle = COLORS.grid; ctx.fillRect(Math.round(x), 0, 1, y - 4); ctx.fillStyle = COLORS.axis;
+    }
+  }
+
+  // ---------- price chart ----------
+  const chart = $('chart'), tip = $('tip');
+  let geom = null;
+  function drawChart() {
+    if (!D) return;
+    const s = strat(), r = results[s.id], a = rangeStart(), L = D.c.length - 1;
+    const wide = chart.clientWidth;
+    const H = r.osc ? (wide < 600 ? 380 : 450) : (wide < 600 ? 290 : 360);
+    const { ctx, w, h } = setup(chart, H);
+    const padL = 6, padR = wide < 600 ? 52 : 62, padT = 10, padB = 22;
+    const priceBottom = r.osc ? Math.round((h - padB) * 0.66) : h - padB;
+    const oscTop = priceBottom + 18, oscBottom = h - padB;
+    const X = i => padL + (L === a ? 0 : (i - a) / (L - a)) * (w - padL - padR);
+
+    // price scale covers the close plus every overlay
+    let lo = Infinity, hi = -Infinity;
+    const scan = arr => { for (let i = a; i <= L; i++) if (ok(arr[i])) { lo = Math.min(lo, arr[i]); hi = Math.max(hi, arr[i]); } };
+    scan(D.c); r.lines.forEach(l => scan(l.data));
+    const pad = (hi - lo) * 0.08 || hi * 0.05; lo -= pad; hi += pad;
+    const Y = v => padT + (1 - (v - lo) / (hi - lo)) * (priceBottom - padT);
+
+    // grid + price labels
+    ctx.font = '11px -apple-system, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    for (const t of niceTicks(lo, hi, 5)) {
+      const y = Math.round(Y(t)) + .5; if (y < padT || y > priceBottom) continue;
+      ctx.fillStyle = COLORS.grid; ctx.fillRect(padL, y, w - padL - padR, 1);
+      ctx.fillStyle = COLORS.axis; ctx.fillText(money(t, t >= 1000 ? 0 : t < 5 ? 2 : (t % 1 ? 2 : 0)), w - padR + 8, y);
+    }
+    xLabels(ctx, a, L, X, h - padB + 6, w);
+
+    // shaded bands
+    for (const b of r.bands || []) {
+      ctx.beginPath(); let started = false, first = -1, lastI = -1;
+      for (let i = a; i <= L; i++) if (ok(b.upper[i]) && ok(b.lower[i])) { if (!started) { ctx.moveTo(X(i), Y(b.upper[i])); started = true; first = i; } else ctx.lineTo(X(i), Y(b.upper[i])); lastI = i; }
+      for (let i = lastI; i >= first && first >= 0; i--) if (ok(b.lower[i])) ctx.lineTo(X(i), Y(b.lower[i]));
+      ctx.closePath(); ctx.fillStyle = b.color; ctx.globalAlpha = .08; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    // shade the days the rule was holding
+    ctx.fillStyle = s.color; ctx.globalAlpha = .045;
+    for (let i = a; i <= L; i++) if (r.pos[i] === 1) ctx.fillRect(X(i) - .5, padT, Math.max(1, X(i + 1) - X(i)) + .5, priceBottom - padT);
+    ctx.globalAlpha = 1;
+
+    r.lines.forEach(l => glowLine(ctx, l.data, a, L, X, Y, l.color, 1.4, false, l.alpha ?? .95, l.dash));
+    glowLine(ctx, D.c, a, L, X, Y, COLORS.price, 1.6, true);
+
+    // buy / sell markers
+    for (const ev of events(r.pos, a, L)) {
+      const x = X(ev.i), up = ev.type === 'buy', y = up ? Y(D.c[ev.i]) + 12 : Y(D.c[ev.i]) - 12, sz = wide < 600 ? 5 : 6;
+      ctx.beginPath();
+      if (up) { ctx.moveTo(x, y - sz); ctx.lineTo(x + sz, y + sz * .8); ctx.lineTo(x - sz, y + sz * .8); }
+      else { ctx.moveTo(x, y + sz); ctx.lineTo(x + sz, y - sz * .8); ctx.lineTo(x - sz, y - sz * .8); }
+      ctx.closePath(); ctx.fillStyle = up ? COLORS.buy : COLORS.sell; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 8; ctx.fill(); ctx.shadowBlur = 0;
+    }
+
+    // oscillator panel
+    let OY = null;
+    if (r.osc) {
+      const o = r.osc;
+      let olo = Infinity, ohi = -Infinity;
+      if (o.range) [olo, ohi] = o.range;
+      else {
+        const sc = arr => { for (let i = a; i <= L; i++) if (ok(arr[i])) { olo = Math.min(olo, arr[i]); ohi = Math.max(ohi, arr[i]); } };
+        o.lines.forEach(l => sc(l.data)); if (o.hist) sc(o.hist);
+        if (o.zero) { olo = Math.min(olo, 0); ohi = Math.max(ohi, 0); }
+        const p = (ohi - olo) * .1 || 1; olo -= p; ohi += p;
+      }
+      OY = v => oscTop + (1 - (v - olo) / (ohi - olo)) * (oscBottom - oscTop);
+      ctx.fillStyle = 'rgba(4,5,10,.6)'; ctx.fillRect(padL, oscTop, w - padL - padR, oscBottom - oscTop);
+      ctx.strokeStyle = COLORS.grid; ctx.strokeRect(padL + .5, oscTop + .5, w - padL - padR - 1, oscBottom - oscTop - 1);
+      ctx.fillStyle = COLORS.axis; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(o.label, padL + 6, oscTop + 5);
+      const lv = o.levels || (o.zero ? [0] : []);
+      ctx.textBaseline = 'middle';
+      for (const v of lv) {
+        const y = Math.round(OY(v)) + .5;
+        ctx.strokeStyle = 'rgba(141,146,173,.4)'; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = COLORS.axis; ctx.fillText(o.fmt(v), w - padR + 8, y);
+      }
+      if (o.levels) { // shade the buy / sell zones
+        ctx.globalAlpha = .07; ctx.fillStyle = COLORS.buy; ctx.fillRect(padL, OY(o.levels[0]), w - padL - padR, oscBottom - OY(o.levels[0]));
+        ctx.fillStyle = COLORS.sell; ctx.fillRect(padL, oscTop, w - padL - padR, OY(o.levels[1]) - oscTop); ctx.globalAlpha = 1;
+      }
+      if (!o.levels) { ctx.fillStyle = COLORS.axis; ctx.fillText(o.fmt(ohi - (ohi - olo) * .1), w - padR + 8, oscTop + 10); ctx.fillText(o.fmt(olo + (ohi - olo) * .1), w - padR + 8, oscBottom - 10); }
+      if (o.hist) {
+        const bw = Math.max(1, (w - padL - padR) / (L - a + 1) - .5);
+        for (let i = a; i <= L; i++) if (ok(o.hist[i])) {
+          ctx.fillStyle = o.hist[i] >= 0 ? 'rgba(57,255,20,.35)' : 'rgba(255,61,113,.35)';
+          const y0 = OY(0), y1 = OY(o.hist[i]); ctx.fillRect(X(i) - bw / 2, Math.min(y0, y1), bw, Math.abs(y1 - y0));
+        }
+      }
+      ctx.save(); ctx.beginPath(); ctx.rect(padL, oscTop, w - padL - padR, oscBottom - oscTop); ctx.clip();
+      o.lines.forEach(l => glowLine(ctx, l.data, a, L, X, OY, l.color, 1.4, true));
+      ctx.restore();
+    }
+
+    geom = { a, L, X, Y, OY, padL, padR, padT, w, h, priceBottom, oscTop, oscBottom, r };
+    if (state.hover !== null && state.hover >= a) drawHover(ctx);
+    else tip.hidden = true;
+  }
+
+  function drawHover(ctx) {
+    const { X, Y, OY, padT, h, r, w } = geom, i = state.hover, x = X(i);
+    ctx.strokeStyle = 'rgba(228,230,240,.35)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, padT); ctx.lineTo(Math.round(x) + .5, h - 22); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(x, Y(D.c[i]), 4, 0, Math.PI * 2); ctx.fillStyle = COLORS.price; ctx.fill();
+    if (OY) for (const l of r.osc.lines) if (ok(l.data[i])) { ctx.beginPath(); ctx.arc(x, OY(l.data[i]), 3, 0, Math.PI * 2); ctx.fillStyle = l.color; ctx.fill(); }
+    const rows = [['Close', money(D.c[i]), COLORS.price], ...r.tip(i)];
+    const held = r.pos[i] === 1 ? 'Holding' : r.pos[i] === 0 ? 'Out' : '–';
+    rows.push(['Rule', held, r.pos[i] === 1 ? COLORS.buy : COLORS.axis]);
+    tip.innerHTML = `<div class="d">${fmtDate(D.t[i], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div>` +
+      rows.map(([k, v, c]) => `<div><span>${k}</span><span style="color:${c}">${v}</span></div>`).join('');
+    tip.hidden = false;
+    const tw = tip.offsetWidth;
+    tip.style.left = (x + 14 + tw > w ? Math.max(4, x - 14 - tw) : x + 14) + 'px';
+  }
+
+  function hoverAt(e) {
+    if (!geom) return;
+    const rect = chart.getBoundingClientRect(), x = e.clientX - rect.left;
+    const { a, L, padL, padR, w } = geom;
+    const i = Math.round(a + (x - padL) / (w - padL - padR) * (L - a));
+    const ni = Math.max(a, Math.min(L, i));
+    if (ni !== state.hover) { state.hover = ni; drawChart(); }
+  }
+  chart.addEventListener('pointermove', hoverAt);
+  chart.addEventListener('pointerdown', hoverAt);
+  chart.addEventListener('pointerleave', () => { state.hover = null; drawChart(); });
+
+  // ---------- equity chart ----------
+  function drawEquity(bt, color) {
+    const cv = $('equity'), { ctx, w, h } = setup(cv, cv.clientWidth < 400 ? 170 : 190);
+    const padL = 4, padR = 46, padT = 10, padB = 20;
+    const n = bt.curveE.length, a = rangeStart(), L = D.c.length - 1;
+    const all = bt.curveE.concat(bt.curveB);
+    let lo = Math.min(...all), hi = Math.max(...all); const p = (hi - lo) * .1 || .05; lo -= p; hi += p;
+    const X = k => padL + (n === 1 ? 0 : k / (n - 1)) * (w - padL - padR), Y = v => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
+    ctx.font = '11px -apple-system, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    for (const t of niceTicks(lo, hi, 4)) {
+      const y = Math.round(Y(t)) + .5;
+      ctx.fillStyle = Math.abs(t - 1) < 1e-9 ? 'rgba(141,146,173,.35)' : COLORS.grid; ctx.fillRect(padL, y, w - padL - padR, 1);
+      ctx.fillStyle = COLORS.axis; ctx.fillText('$' + Math.round(t * 100), w - padR + 6, y);
+    }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(fmtDate(D.t[a], { month: 'short', year: 'numeric' }), padL, h - padB + 6);
+    ctx.textAlign = 'right'; ctx.fillText(fmtDate(D.t[L], { month: 'short', year: 'numeric' }), w - padR, h - padB + 6);
+    glowLine(ctx, bt.curveB, 0, n - 1, X, Y, 'rgba(228,230,240,.55)', 1.3, false);
+    glowLine(ctx, bt.curveE, 0, n - 1, X, Y, color, 1.8, true);
+  }
+
+  // ---------- loading ----------
+  function message(html) { $('app').innerHTML = `<section class="panel msg">${html}</section>`; }
+
+  async function load(sym) {
+    const app = $('app');
+    if (!INDEX.some(t => t.s === sym)) sym = INDEX.some(t => t.s === 'SPY') ? 'SPY' : INDEX[0].s;
+    state.sym = sym; state.hover = null; syncUrl();
+    app.classList.add('loading');
+    try {
+      if (!cache.has(sym)) {
+        const res = await fetch(DATA + encodeURIComponent(sym) + '.json');
+        if (!res.ok) throw new Error(res.status);
+        cache.set(sym, await res.json());
+      }
+    } catch (err) {
+      app.classList.remove('loading');
+      $('v-head').textContent = `Couldn't load prices for ${sym}.`; $('v-why').textContent = 'Check your connection and try again.';
+      return;
+    }
+    if (state.sym !== sym) return; // a newer choice won
+    D = cache.get(sym);
+    results = {};
+    for (const s of STRATS) { const r = s.compute(D); r.verdict = r.verdict(); results[s.id] = r; }
+    app.classList.remove('loading');
+    renderQuote(); renderStrats(); renderDetail();
+  }
+
+  async function init() {
+    try {
+      const res = await fetch(DATA + 'index.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(res.status);
+      INDEX = (await res.json()).tickers;
+      if (!INDEX.length) throw new Error('empty');
+    } catch (err) {
+      message('<b>Prices haven\'t been downloaded yet.</b><br>They update automatically after each US market close. Check back soon.');
+      return;
+    }
+    q.placeholder = `Search ${INDEX.length} stocks and ETFs`;
+    load(state.sym);
+  }
+
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (D) { drawChart(); renderBacktest(); } }, 80); });
+  init();
+})();
+</script>
+</body>
+</html>
