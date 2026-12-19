@@ -1,1 +1,3 @@
-  _site/
+_site/
+Claude outputs/
+.DS_Store

@@ -42,27 +42,21 @@ def clean(frame):
     return frame if len(frame) >= MIN_ROWS else None
 
 
-def download(symbols, start):
-    """Download all symbols in one batch, then retry any that came back empty one at a time."""
+def download(symbols, start, end):
+    """Download each ticker on its own. A single batch download lines crypto (UTC dates)
+    up against stocks (New York dates) in one table and can drop the newest day."""
     frames = {}
-    batch = yf.download(symbols, start=start, interval="1d", auto_adjust=True,
-                        group_by="ticker", progress=False, threads=True)
     for sym in symbols:
-        try:
-            sub = batch[sym] if isinstance(batch.columns, pd.MultiIndex) else batch
-        except KeyError:
-            sub = None
-        frames[sym] = clean(sub)
-
-    for sym in [s for s, f in frames.items() if f is None]:
+        frames[sym] = None
         for attempt in range(3):
-            time.sleep(2 + attempt * 3)
             try:
-                frames[sym] = clean(yf.Ticker(sym).history(start=start, interval="1d", auto_adjust=True))
+                frames[sym] = clean(yf.Ticker(sym).history(start=start, end=end, interval="1d", auto_adjust=True))
             except Exception as err:  # network hiccups, rate limits
                 print(f"  {sym}: attempt {attempt + 1} failed ({err})")
             if frames[sym] is not None:
                 break
+            time.sleep(2 + attempt * 3)
+        time.sleep(0.3)  # be gentle with Yahoo
     return frames
 
 
@@ -86,10 +80,12 @@ def to_json(sym, name, frame):
 def main():
     tickers = load_tickers()
     symbols = [t["symbol"] for t in tickers]
-    start = (dt.date.today() - dt.timedelta(days=round(365.25 * YEARS))).isoformat()
+    today = dt.date.today()
+    start = (today - dt.timedelta(days=round(365.25 * YEARS))).isoformat()
+    end = (today + dt.timedelta(days=2)).isoformat()   # end is exclusive, so this keeps today's close
     print(f"Downloading {len(symbols)} tickers since {start}")
 
-    frames = download(symbols, start)
+    frames = download(symbols, start, end)
     OUT.mkdir(parents=True, exist_ok=True)
 
     index, failed = [], []
@@ -113,6 +109,11 @@ def main():
         {"updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "tickers": index},
         separators=(",", ":")))
 
+    latest = {}
+    for t in index:
+        latest.setdefault(t["date"], []).append(t["s"])
+    for date, syms in sorted(latest.items()):
+        print(f"  latest close {date}: {len(syms)} tickers ({', '.join(syms[:6])}{'...' if len(syms) > 6 else ''})")
     print(f"Wrote {len(index)} tickers. Failed: {', '.join(failed) or 'none'}")
     if len(failed) > len(symbols) // 2:
         sys.exit("More than half the tickers failed to download")

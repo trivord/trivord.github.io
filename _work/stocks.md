@@ -1,6 +1,5 @@
 ---
 title: Stock Signals
-published: false   # flip to true once assets/work/stocks*.jpg screenshots exist
 order: 0
 year: 2026
 tags: [Data, Finance, Canvas]
@@ -14,9 +13,9 @@ code: https://github.com/trivord/trivord.github.io/blob/master/projects/stocks/i
 stack: JavaScript, Canvas 2D, Python, yfinance, GitHub Actions
 images:
   - src: /assets/work/stocks-2.jpg
-    caption: RSI buys when a stock is oversold and sells when it's overbought. The shaded stretches are the days it was holding.
+    caption: RSI on Nvidia. It bought when the stock got oversold in November, and the shaded stretch is the time it has been holding since.
   - src: /assets/work/stocks-3.jpg
-    caption: On a phone, the six signals stack into a grid above the chart.
+    caption: The Turtle-style breakout rule on AMD over two years. Every triangle is a trade, and the orange band is the 20-day high and 10-day low it trades against.
 ---
 
 Pick one of 56 stocks, ETFs or coins and six textbook trading strategies each give a verdict for today: buy, sell, or no signal. Click a strategy to see why it says what it says, the indicator it is reading on the chart, and every buy and sell it would have made.
