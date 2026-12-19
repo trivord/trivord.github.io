@@ -148,7 +148,7 @@
 
 <div class="top">
   <div class="title">Stock <span>Signals</span></div>
-  <a class="btn" href="/work/stocks/">Exit</a>
+  <a class="btn" href="/" data-exit>Exit</a>
 </div>
 
 <main class="wrap" id="app">
@@ -833,6 +833,15 @@
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (D) { drawChart(); renderBacktest(); } }, 80); });
   init();
 })();
+</script>
+<script>
+  // Exit goes back to the page you came from on this site (home or Work), or home if you landed here directly.
+  function exitProject(e) {
+    if (e) e.preventDefault();
+    try { if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) return history.back(); } catch (_) {}
+    location.href = '/';
+  }
+  document.querySelectorAll('[data-exit]').forEach(a => a.addEventListener('click', exitProject));
 </script>
 </body>
 </html>

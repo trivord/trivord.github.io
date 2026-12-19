@@ -129,7 +129,7 @@
     <button class="btn" id="oct-up" type="button" aria-label="Octave up">+</button>
   </div>
   <button class="btn" id="tweak" type="button" aria-expanded="false">Tweak</button>
-  <a class="btn" href="/work/synth/">Exit</a>
+  <a class="btn" href="/" data-exit>Exit</a>
 </div>
 
 <div class="scope" id="scope-wrap">
@@ -172,7 +172,7 @@
     </ul>
     <div class="actions">
       <button class="btn primary" id="start" type="button">Start playing</button>
-      <a class="btn" href="/work/synth/">Back to site</a>
+      <a class="btn" href="/" data-exit>Back to site</a>
     </div>
   </div>
 </div>
@@ -618,6 +618,15 @@
   updateReadout();
   requestAnimationFrame(frame);
 })();
+</script>
+<script>
+  // Exit goes back to the page you came from on this site (home or Work), or home if you landed here directly.
+  function exitProject(e) {
+    if (e) e.preventDefault();
+    try { if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) return history.back(); } catch (_) {}
+    location.href = '/';
+  }
+  document.querySelectorAll('[data-exit]').forEach(a => a.addEventListener('click', exitProject));
 </script>
 </body>
 </html>
