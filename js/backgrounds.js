@@ -1,5 +1,5 @@
 // Interactive page backgrounds with a toggle.
-//   particles: neon dots that link up and scatter from the pointer; right-click adds dots.
+//   particles: a flowing stream of fine cyan dust; hover parts it, click and hold blasts it outward.
 //   gravity:   circles orbiting the largest one; click to drop an asteroid, drag to aim and launch.
 (function () {
   'use strict';
@@ -17,89 +17,167 @@
   function rand(a, b) { return a + Math.random() * (b - a); }
 
   // =====================================================================
-  // Scene 1: neon particles
+  // Scene 1: particle stream — thousands of fine cyan specks flowing along a
+  // drifting wave, with a few glowing ribbons. Hovering parts the stream;
+  // click and hold blasts it outward from the cursor.
   // =====================================================================
   var particles = (function () {
-    var LINK_DIST = 120, MOUSE_RADIUS = 140, MAX_EXTRA = 300, BURST = 14;
-    var base = [], extra = [];
+    var TINTS = ['0,214,255', '30,170,255', '110,236,255', '0,255,220', '200,248,255'];
+    var TINT_WEIGHTS = [0.42, 0.25, 0.2, 0.09, 0.04];
+    var MAX_JETS = 1800;
+    var P = null, jets = [], glow = [], hold = null, boost = 0, simT = 0;
 
-    function make(x, y, speed, angle) {
-      var a = angle === undefined ? Math.random() * Math.PI * 2 : angle;
-      var s = 0.15 + Math.random() * 0.35;
-      return {
-        x: x, y: y,
-        vx: Math.cos(a) * (speed || s), vy: Math.sin(a) * (speed || s),
-        bx: Math.cos(a) * s, by: Math.sin(a) * s,
-        r: 1.2 + Math.random() * 1.8, c: rgb(pick(COLORS)), born: performance.now()
-      };
+    function pickTint() {
+      var r = Math.random(), acc = 0;
+      for (var i = 0; i < TINTS.length; i++) { acc += TINT_WEIGHTS[i]; if (r < acc) return i; }
+      return 0;
     }
+    function tintOf(i, n) {
+      var r = i / n, acc = 0;
+      for (var t = 0; t < TINTS.length; t++) { acc += TINT_WEIGHTS[t]; if (r < acc) return t; }
+      return TINTS.length - 1;
+    }
+    function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.15; }
+
+    // soft glow stamp for the slightly larger specks
+    function makeGlow() {
+      glow = TINTS.map(function (c) {
+        var s = document.createElement('canvas'); s.width = s.height = 16;
+        var g = s.getContext('2d'), grad = g.createRadialGradient(8, 8, 0, 8, 8, 8);
+        grad.addColorStop(0, 'rgba(' + c + ',0.9)'); grad.addColorStop(0.35, 'rgba(' + c + ',0.3)'); grad.addColorStop(1, 'rgba(' + c + ',0)');
+        g.fillStyle = grad; g.fillRect(0, 0, 16, 16);
+        return s;
+      });
+    }
+
+    // the river's centre line and thickness at a given x
+    function centre(x) { return h * 0.52 + h * 0.13 * Math.sin(x * 0.0038 + simT * 0.45) + h * 0.045 * Math.sin(x * 0.011 - simT * 0.8); }
+    function spread(x) { return h * 0.13 * (0.75 + 0.35 * Math.sin(x * 0.0026 - simT * 0.3)); }
+
     function resize() {
-      var target = Math.min(130, Math.round(w * h / 10000));
-      while (base.length < target) base.push(make(Math.random() * w, Math.random() * h));
-      base.length = target;
+      if (!glow.length) makeGlow();
+      var n = Math.round(Math.min(4600, Math.max(1500, w * h / 240)));
+      var old = P, keep = old ? Math.min(old.n, n) : 0;
+      var q = { n: n, x: new Float32Array(n), y: new Float32Array(n), vx: new Float32Array(n), vy: new Float32Array(n),
+                off: new Float32Array(n), spd: new Float32Array(n), a: new Float32Array(n), size: new Float32Array(n), tint: new Uint8Array(n) };
+      for (var i = 0; i < n; i++) {
+        if (i < keep) {
+          q.x[i] = old.x[i]; q.y[i] = old.y[i]; q.vx[i] = old.vx[i]; q.vy[i] = old.vy[i];
+          q.off[i] = old.off[i]; q.spd[i] = old.spd[i]; q.a[i] = old.a[i]; q.size[i] = old.size[i]; q.tint[i] = old.tint[i];
+        } else {
+          var x = Math.random() * w;
+          q.off[i] = gauss() * (Math.random() < 0.1 ? 2.2 : 0.85);   // most hug the band, some stray wide
+          q.x[i] = x; q.y[i] = centre(x) + q.off[i] * spread(x);
+          q.spd[i] = 0.35 + Math.random() * 0.9;
+          q.a[i] = 0.45 + Math.random() * 0.55;
+          q.size[i] = Math.random() < 0.07 ? 2.6 + Math.random() * 2 : 1 + Math.random() * 1.3;
+        }
+        q.tint[i] = tintOf(i, n);
+      }
+      P = q;
     }
-    function stepList(list) {
-      for (var i = 0; i < list.length; i++) {
-        var p = list[i];
-        if (mouse.active) {
-          var dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
-          if (d2 < MOUSE_RADIUS * MOUSE_RADIUS && d2 > 0.01) {
-            var d = Math.sqrt(d2), f = (1 - d / MOUSE_RADIUS) * 0.9;
-            p.vx += dx / d * f; p.vy += dy / d * f;
+
+    function jet(x, y, a, s) {
+      if (jets.length >= MAX_JETS) jets.shift();
+      var life = 45 + Math.random() * 45;
+      jets.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: life, max: life,
+                  size: 1.1 + Math.random() * 1.6, tint: pickTint() });
+    }
+
+    function step() {
+      simT += 1 / 60;
+      var q = P, mx = mouse.x, my = mouse.y, act = mouse.active;
+      var held = !!hold;
+      boost += ((held ? 1 : 0) - boost) * (held ? 0.12 : 0.03);
+      var R = 130 + boost * 120, R2 = R * R, push = 0.9 + boost * 3.2;
+
+      // holding the button keeps blasting jets of dust out of the cursor
+      if (held) {
+        for (var k = 0; k < 32; k++) jet(mx, my, Math.random() * 6.283, 4 + Math.random() * 13);
+      }
+
+      for (var i = 0; i < q.n; i++) {
+        var x = q.x[i], y = q.y[i];
+        // flow: drift right along the river, settle back onto its lane
+        var ty = centre(x) + q.off[i] * spread(x);
+        var fx = q.spd[i] * (1 + boost * 1.5), fy = (ty - y) * 0.025;
+        if (act) {
+          var dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
+          if (d2 < R2 && d2 > 0.01) {
+            var d = Math.sqrt(d2), f = (1 - d / R) * push;
+            q.vx[i] += dx / d * f; q.vy[i] += dy / d * f;
           }
         }
-        p.vx += (p.bx - p.vx) * 0.03; p.vy += (p.by - p.vy) * 0.03;
+        // relax toward the flow, like the original particles easing back to their drift
+        q.vx[i] += (fx - q.vx[i]) * 0.04; q.vy[i] += (fy - q.vy[i]) * 0.04;
+        x += q.vx[i]; y += q.vy[i];
+        if (x > w + 8) { x = -8; y = centre(x) + q.off[i] * spread(x); q.vx[i] = q.spd[i]; q.vy[i] = 0; }
+        else if (x < -8) x = w + 8;
+        if (y < -40) y = h + 40; else if (y > h + 40) y = -40;
+        q.x[i] = x; q.y[i] = y;
+      }
+
+      for (var j = jets.length - 1; j >= 0; j--) {
+        var p = jets[j];
+        p.vx = p.vx * 0.95 + 0.04; p.vy *= 0.95;   // slow down, then get swept along with the stream
         p.x += p.vx; p.y += p.vy;
-        if (p.x < -10) p.x = w + 10; else if (p.x > w + 10) p.x = -10;
-        if (p.y < -10) p.y = h + 10; else if (p.y > h + 10) p.y = -10;
+        if (--p.life <= 0) jets.splice(j, 1);
       }
     }
-    function draw(now) {
-      var all = base.concat(extra), n = all.length;
-      var i, j, p, q, dx, dy, d2, max2 = LINK_DIST * LINK_DIST, m2 = MOUSE_RADIUS * MOUSE_RADIUS * 1.6;
+
+    function ribbons() {
+      // a few luminous strands riding the wave, brightest toward the right
+      var g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, 'rgba(0,214,255,0)');
+      g.addColorStop(0.4, 'rgba(0,214,255,0.12)');
+      g.addColorStop(0.8, 'rgba(90,235,255,0.5)');
+      g.addColorStop(1, 'rgba(200,250,255,0.85)');
+      for (var k = 0; k < 4; k++) {
+        ctx.beginPath();
+        for (var x = -10; x <= w + 10; x += 10) {
+          var y = centre(x) + h * 0.035 * Math.sin(x * 0.006 + simT * (0.9 + k * 0.25) + k * 1.9) + (k - 1.5) * h * 0.012;
+          x < 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = g;
+        ctx.lineWidth = k === 1 ? 2 : 1;
+        ctx.globalAlpha = 0.25 + 0.15 * boost; ctx.lineWidth += 5; ctx.stroke();   // soft glow pass
+        ctx.globalAlpha = 0.8; ctx.lineWidth -= 5; ctx.stroke();
+      }
+    }
+
+    function draw() {
+      var q = P;
       ctx.globalCompositeOperation = 'lighter';
-      ctx.lineWidth = 1;
-      for (i = 0; i < n; i++) {
-        p = all[i];
-        for (j = i + 1; j < n; j++) {
-          q = all[j]; dx = p.x - q.x; dy = p.y - q.y; d2 = dx * dx + dy * dy;
-          if (d2 < max2) {
-            ctx.strokeStyle = 'rgba(' + p.c + ',' + (0.22 * (1 - d2 / max2)).toFixed(3) + ')';
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
-          }
-        }
-        if (mouse.active) {
-          dx = p.x - mouse.x; dy = p.y - mouse.y; d2 = dx * dx + dy * dy;
-          if (d2 < m2) {
-            ctx.strokeStyle = 'rgba(' + p.c + ',' + (0.4 * (1 - d2 / m2)).toFixed(3) + ')';
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke();
-          }
+      ribbons();
+      var lift = 1 + boost * 0.5;
+      for (var t = 0, i = 0; t < TINTS.length; t++) {
+        ctx.fillStyle = 'rgb(' + TINTS[t] + ')';
+        for (; i < q.n && q.tint[i] === t; i++) {
+          var s = q.size[i];
+          ctx.globalAlpha = Math.min(1, q.a[i] * lift);
+          if (s > 2.2) ctx.drawImage(glow[t], q.x[i] - s * 1.6, q.y[i] - s * 1.6, s * 3.2, s * 3.2);
+          else ctx.fillRect(q.x[i] - s / 2, q.y[i] - s / 2, s, s);
         }
       }
-      for (i = 0; i < n; i++) {
-        p = all[i];
-        var fresh = Math.max(0, 1 - (now - p.born) / 800);
-        ctx.fillStyle = 'rgba(' + p.c + ',' + (0.12 + 0.2 * fresh).toFixed(3) + ')';
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (3 + 3 * fresh), 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = 'rgba(' + p.c + ',0.95)';
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      for (var j = 0; j < jets.length; j++) {
+        var p = jets[j], k = p.life / p.max;
+        ctx.globalAlpha = Math.min(1, k * 1.4);
+        ctx.fillStyle = 'rgb(' + TINTS[p.tint] + ')';
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
       }
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
+
     return {
-      hint: 'Right-click anywhere empty to add dots.',
-      touchHint: 'Long-press anywhere empty to add dots.',
+      hint: 'Hover to part the stream. Click and hold to blast it outward.',
+      touchHint: 'Drag to part the stream. Press and hold to blast it outward.',
       start: function () { resize(); },
       resize: resize,
-      frame: function (now) { stepList(base); stepList(extra); draw(now); },
-      contextmenu: function (x, y) {
-        for (var i = 0; i < BURST; i++) {
-          var a = (i / BURST) * Math.PI * 2 + Math.random() * 0.4;
-          extra.push(make(x, y, 2.5 + Math.random() * 3, a));
-        }
-        if (extra.length > MAX_EXTRA) extra.splice(0, extra.length - MAX_EXTRA);
-        return true;
-      }
+      frame: function () { step(); draw(); },
+      down: function (x, y, id) { hold = { id: id }; mouse.x = x; mouse.y = y; mouse.active = true; return true; },
+      up: function (id) { if (hold && hold.id === id) hold = null; },
+      cancel: function () { hold = null; }
     };
   })();
 
