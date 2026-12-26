@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parlay Generator — Tyler Rivord</title>
+<meta name="description" content="Suggests NFL parlays from team stats and matchups, then shows the honest odds of each one hitting.">
+<meta name="theme-color" content="#1f4a3a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Libre+Franklin:wght@400;600&display=swap">
+<style>
+  /* A printed betting slip on a felt table.
+     Green = the table. Pale = paper. Ink = print, and the market's odds. Orange = what the stats say. Nothing else is colored.
+     League Gothic is close to the wood type on old football pool cards. */
+  :root { --felt: #1f4a3a; --slip: #f6f7f1; --sheet: #e6eae0; --ink: #18241e; --stats: #a8430f; --stats-bar: #d9622b; --gothic: 'League Gothic', 'Arial Narrow', Impact, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--felt); }
+  body { color: var(--slip); font: 400 17px/1.5 'Libre Franklin', 'Franklin Gothic Book', Arial, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1, h2, h3 { font-weight: 400; font-family: var(--gothic); line-height: 1; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  button:disabled { opacity: .5; cursor: default; }
+  a { color: inherit; }
+  b { font-weight: 600; }
+  :focus-visible { outline: 3px solid var(--slip); outline-offset: 2px; }
+  .slip :focus-visible, .sheet :focus-visible { outline-color: var(--stats); }
+  .stat { color: var(--stats); }
+  .link { min-height: 44px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+  .link:hover { text-decoration-thickness: 3px; }
+
+  .table { max-width: 688px; margin: 0 auto; padding: 14px 24px 64px; }
+  .back { display: inline-flex; align-items: center; min-height: 44px; }
+  h1 { font-size: 34px; margin: 10px 0 14px; }
+  .ask { display: block; font-size: 20px; }
+  input[type=range] { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 48px; margin: 0; background: none; cursor: grab; }
+  input[type=range]:active { cursor: grabbing; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; background: var(--slip); }
+  input[type=range]::-moz-range-track { height: 4px; background: var(--slip); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 34px; height: 34px; margin-top: -15px; border-radius: 50%; border: 6px double var(--ink); background: var(--slip); }
+  input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 34px; height: 34px; border-radius: 50%; border: 6px double var(--ink); background: var(--slip); }
+  .ends { display: flex; justify-content: space-between; margin-top: -4px; }
+  .deal { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 20px; margin: 6px 0 14px; }
+  .fresh { font-size: 15px; }
+
+  /* the slip */
+  .slip { background: var(--slip); color: var(--ink); padding: 26px 30px 0; }
+  .odds { font-family: var(--gothic); font-size: 150px; line-height: .86; margin: 6px 0 10px; }
+  .two { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px 24px; margin-bottom: 14px; }
+  .two .odds { margin-bottom: 0; white-space: nowrap; }
+  .two .pays { font-size: 78px; line-height: .9; font-family: var(--gothic); margin-top: 6px; }
+  .slip .lead { font-size: 19px; }
+  .add { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; text-align: left; border-bottom: 1px solid var(--ink); font-family: var(--gothic); font-size: 34px; line-height: 1; }
+  .add svg { width: 34px; height: 34px; flex: none; }
+  .add:hover { background: var(--sheet); }
+  .full { padding: 16px 0; border-bottom: 1px solid var(--ink); }
+  .legs { list-style: none; margin: 22px 0 0; padding: 0; border-top: 3px solid var(--ink); }
+  .legs > li { border-bottom: 1px solid var(--ink); padding: 0 0 14px; }
+  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; width: 100%; text-align: left; min-height: 44px; padding: 12px 0 0; }
+  .line .pick, .line .price { font-family: var(--gothic); font-size: 34px; line-height: 1; }
+  .line:hover .pick { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+  .line .price { display: flex; align-items: center; gap: 12px; }
+  .line svg { width: 14px; height: 14px; flex: none; }
+  .line[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .where { font-size: 15px; margin: 3px 0 10px; }
+  .run { display: flex; align-items: center; gap: 8px; height: 26px; white-space: nowrap; }
+  .run i { display: block; height: 24px; background: var(--ink); width: calc((100% - 112px) * var(--p)); min-width: 2px; }
+  .run.s { height: 20px; font-size: 14px; color: var(--stats); }
+  .run.s i { height: 7px; background: var(--stats-bar); }
+  .check { margin-top: 8px; font-size: 15px; font-weight: 600; }
+  .why { margin-top: 12px; font-size: 15px; }
+  .why dl { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px 14px; }
+  .why dt { font-weight: 600; }
+  .why .seen { margin-top: 12px; }
+  .in { width: 92px; height: 44px; padding: 0 4px; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0; background: none; font-weight: 600; font-size: 17px; }
+  .do { display: flex; gap: 22px; margin-top: 4px; }
+
+  .sums { padding: 16px 0 22px; }
+  .sums p + p { margin-top: 8px; }
+  .sums .pay { font-size: 21px; }
+  .stub { position: relative; margin: 0 -30px; padding: 16px 30px; border-top: 3px dashed var(--ink); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .stub::before, .stub::after { content: ''; position: absolute; top: -14px; width: 25px; height: 25px; border-radius: 50%; background: var(--felt); }
+  .stub::before { left: -13px; } .stub::after { right: -13px; }
+  .log { background: var(--ink); color: var(--slip); font-weight: 600; min-height: 48px; padding: 0 20px; }
+  .log:disabled { opacity: 1; background: none; color: var(--ink); padding: 0; }
+  .blank li { height: 74px; }
+
+  /* the paperwork: plain text and rules on one pale sheet */
+  .sheet { background: var(--sheet); color: var(--ink); }
+  .sheet > div { max-width: 1140px; margin: 0 auto; padding: 56px 24px; }
+  .below + .below { margin-top: 64px; }
+  .below[hidden] + .below { margin-top: 0; }
+  .below h2 { font-size: 46px; text-wrap: balance; }
+  .below p { max-width: 64ch; margin-top: 10px; }
+  .scroll { overflow-x: auto; margin-top: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { text-align: left; font-weight: 400; padding: 10px 18px 10px 0; border-bottom: 1px solid var(--ink); vertical-align: top; }
+  thead th { white-space: nowrap; font-weight: 600; font-size: 15px; border-bottom-width: 3px; }
+  td { white-space: nowrap; }
+  tbody th { min-width: 160px; }
+  .small { font-size: 15px; }
+  .proof { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 24px 64px; align-items: start; }
+  .proof svg { display: block; width: 100%; height: auto; margin-top: 6px; }
+  .proof svg text { font-size: 15px; fill: var(--ink); }
+  .proof svg .stat { fill: var(--stats); }
+  footer { margin-top: 64px; font-size: 15px; }
+  footer p + p { margin-top: 4px; }
+
+  @media (max-width: 900px) { .proof { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) {
+    .table { padding: 6px 14px 40px; }
+    .sheet > div { padding: 40px 14px; }
+    h1 { font-size: 30px; margin: 2px 0 6px; }
+    .ask { font-size: 18px; }
+    .slip { padding: 20px 18px 0; }
+    .stub { margin: 0 -18px; padding: 14px 18px; }
+    .odds { font-size: min(104px, 24vw); }
+    .two .pays { font-size: min(58px, 15vw); }
+    .slip .lead { font-size: 17px; }
+    .below h2 { font-size: 38px; }
+  }
+</style>
+</head>
+<body>
+<main>
+<div class="table">
+  <a class="back" href="/" data-exit>Back to Tyler's site</a>
+    <section>
+      <h1>Parlay generator</h1>
+      <label class="ask" for="risk">How much risk do you want?</label>
+      <input type="range" id="risk" min="0" max="100" step="5" value="50">
+      <div class="ends" aria-hidden="true"><span>Likelier to hit</span><span>Bigger payout</span></div>
+      <div class="deal"><button type="button" class="link" data-do="shuffle" id="shuffle">Deal different legs</button><p class="fresh" id="fresh"></p></div>
+    </section>
+    <div id="slip" class="slip"><p class="lead" style="padding-bottom:26px">Loading this week's games.</p></div>
+  </div>
+<div class="sheet"><div>
+  <section class="below" id="mine" hidden></section>
+  <section class="below" id="proof" hidden></section>
+  <section class="below" id="record" hidden></section>
+  <footer>
+    <p>Suggestions, not guarantees. 21+. Gambling problem? Call <a href="tel:18004262537">1-800-GAMBLER</a>.</p>
+    <p>Data: <a href="https://github.com/nflverse/nflverse-data">nflverse</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, combined with this site's own ratings.</p>
+  </footer>
+</div></div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TYPES = ['Spread', 'Moneyline', 'Total'], KEY = 'parlay-tickets';
+  let WEEK, RECORD = [], TEST = null, LEGS = [];
+  const MAX = 6, MIN_LEAN = .02;
+  const S = { risk: 50, picks: [], locked: new Set(), open: new Set(), prices: {}, stake: 10, logged: false };
+
+  // ---------- odds ----------
+  const dec = (o) => o > 0 ? 1 + o / 100 : 1 + 100 / -o;
+  const am = (d) => d >= 2 ? '+' + Math.round((d - 1) * 100).toLocaleString('en-US') : '−' + Math.round(100 / (d - 1)).toLocaleString('en-US');
+  const pct = (v, n = 0) => (v * 100).toFixed(n) + '%';
+  const money = (v) => (v < -.004 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const signed = (v, n = 1) => (v < 0 ? '−' : '+') + (Math.abs(v) * 100).toFixed(n) + '%';
+  // Accepts American odds (-110, +150) or a prediction-market price in cents (58c).
+  function parsePrice(t) {
+    t = String(t ?? '').trim().replace(/[−–]/g, '-').replace(/,/g, '');
+    const c = t.match(/^(\d{1,2}(?:\.\d+)?)\s*(?:c|¢)$/i);
+    if (c && +c[1] > 0) return 100 / +c[1];
+    return /^[+-]?\d{3,5}$/.test(t) && Math.abs(+t) >= 100 ? dec(+t) : null;
+  }
+  const priceOf = (l) => parsePrice(S.prices[l.id]) ?? dec(l.odds);
+  const prod = (a, f) => a.reduce((x, l) => x * f(l), 1);
+
+  // ---------- picking legs ----------
+  const leanOf = (l) => l.stats - l.fair;
+  // Legs the stats like, sorted by how well each one fits the slider. The slider runs from the
+  // likeliest leg on offer to the least likely, and a stronger lean breaks near-ties.
+  function candidates(luck = 0) {
+    const now = Date.now(), c = LEGS.filter((l) => !l.g.skip && leanOf(l) >= MIN_LEAN && Date.parse(l.g.kick) > now);
+    const f = c.map((l) => l.fair), hi = Math.max(...f), lo = Math.min(...f), want = hi - (hi - lo) * S.risk / 100;
+    const score = new Map(c.map((l) => [l, Math.abs(l.fair - want) - .3 * leanOf(l) + Math.random() * luck]));
+    return c.sort((a, b) => score.get(a) - score.get(b));
+  }
+  // Refill every slot that isn't locked. One leg per game.
+  function deal(luck) {
+    const c = candidates(luck), used = new Set(S.picks.filter((l) => S.locked.has(l.id)).map((l) => l.g.id));
+    S.picks = S.picks.map((l) => {
+      if (l && S.locked.has(l.id)) return l;
+      const next = c.find((x) => !used.has(x.g.id));
+      if (next) used.add(next.g.id);
+      return next;
+    }).filter(Boolean);
+    S.logged = false;
+  }
+  const spareLegs = () => { const used = new Set(S.picks.map((l) => l.g.id)); return candidates().filter((l) => !used.has(l.g.id)); };
+  function add() { const next = spareLegs()[0]; if (next && S.picks.length < MAX) S.picks.push(next); S.logged = false; }
+  function drop(l) { S.picks = S.picks.filter((x) => x !== l); S.locked.delete(l.id); S.open.delete(l.id); S.logged = false; }
+  // Next best leg for this slot. Keeps moving down the list so repeated swaps don't bounce between two legs.
+  function swap(l) {
+    const c = candidates(), used = new Set(S.picks.filter((x) => x !== l).map((x) => x.g.id)), at = c.indexOf(l);
+    const next = [...c.slice(at + 1), ...c.slice(0, Math.max(at, 0))].find((x) => !used.has(x.g.id));
+    if (next) { S.picks[S.picks.indexOf(l)] = next; S.logged = false; }
+  }
+
+  // ---------- drawing ----------
+  const when = (k) => new Date(k).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const matchup = (g) => `${g.away.name} ${g.neutral ? 'vs.' : 'at'} ${g.home.name}`;
+  const by = (g, m) => Math.abs(m) < .25 ? 'a tie' : `${m > 0 ? g.home.name : g.away.name} by ${Math.abs(m).toFixed(1)}`;
+
+  function reasons(l) {
+    const g = l.g, two = [g.away, g.home], out = [];
+    const spread = LEGS.find((x) => x.g === g && x.type === 'Spread');
+    out.push(['Projection', l.type === 'Total' ? `Stats expect ${g.total.toFixed(1)} points. The line is ${l.line}.`
+      : `Stats: ${by(g, g.margin)}.${spread ? ` Market: ${spread.line ? by(g, spread.line) : 'even'}.` : ''}`]);
+    out.push(['Matchup', two.map((t) => `${t.name}: ${t.off} offense, ${t.dfn} defense`).join('<br>')]);
+    out.push(['Last 5', two.map((t) => !t.form ? `${t.name}: no games yet` : l.type === 'Total' ? `${t.name}: over hit in ${t.form.overs} of ${t.form.n}`
+      : `${t.name}: ${t.form.record}, ${t.form.ats} vs. the spread`).join('<br>')]);
+    out.push(['Injuries', two.map((t) => t.out.length ? `${t.name} out or doubtful: ${t.out.slice(0, 4).map(esc).join(', ')}${t.out.length > 4 ? ` and ${t.out.length - 4} more` : ''}`
+      : t.reported ? `${t.name}: nobody ruled out` : `${t.name}: final report not in yet`).join('<br>')]);
+    if (g.home.rest != null && g.away.rest != null && Math.abs(g.home.rest - g.away.rest) >= 3) {
+      const r = g.home.rest > g.away.rest ? [g.home, g.away] : [g.away, g.home];
+      out.push(['Rest', `${r[0].name} has ${r[0].rest} days, ${r[1].name} has ${r[1].rest}`]);
+    }
+    return out.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+  }
+
+  function drawLeg(l, i) {
+    const open = S.open.has(l.id), locked = S.locked.has(l.id), upTo = S.picks.slice(0, i + 1), id = esc(l.id);
+    const p = prod(upTo, (x) => x.fair), ps = prod(upTo, (x) => x.stats), d = priceOf(l);
+    const typed = parsePrice(S.prices[l.id]) != null, bad = S.prices[l.id] && !typed, value = l.fair * d - 1;
+    return `<li data-leg="${id}">
+      <button type="button" class="line" data-do="why" aria-expanded="${open}"><span class="pick">${esc(l.pick)}</span><span class="price">${am(d)}<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></button>
+      <p class="where">${matchup(l.g)}, ${when(l.g.kick)}${locked ? '. <b>Locked</b>' : ''}</p>
+      <div class="run" style="--p:${p}"><i></i><b>${chance(p)}</b>${i ? '' : ' market'}</div>
+      <div class="run s" style="--p:${ps}"><i></i>${chance(ps)}${i ? '' : ' stats'}</div>
+      ${leanOf(l) >= .12 ? '<p class="check">Big gap. The market may know some news the stats don\'t.</p>' : ''}
+      ${open ? `<div class="why"><dl><dt>Alone</dt><dd>Market ${pct(l.fair)}, <span class="stat">stats ${pct(l.stats)}</span></dd>${reasons(l)}</dl>
+        <p class="seen"><label for="p-${id}">Price you see</label> <input class="in" id="p-${id}" data-price autocomplete="off" value="${esc(S.prices[l.id] ?? am(dec(l.odds)))}"></p>
+        <p>${bad ? '<b>Use a price like −110, +150 or 58c.</b>' : value >= 0 ? `<b>Good price.</b> Fair is ${am(1 / l.fair)}, or ${Math.round(l.fair * 100)}c.` : `Fair is ${am(1 / l.fair)}, or ${Math.round(l.fair * 100)}c. You want better than that.`}</p></div>` : ''}
+      ${open ? `<div class="do"><button type="button" class="link" data-do="lock" aria-pressed="${locked}">${locked ? 'Unlock' : 'Lock'}</button>
+        <button type="button" class="link" data-do="swap"${locked ? ' disabled' : ''}>Swap</button>
+        <button type="button" class="link" data-do="drop">Remove</button></div>` : ''}</li>`;
+  }
+
+  const chance = (p) => pct(p, p < .1 ? 1 : 0);
+  const oneIn = (p) => { const v = 1 / p; return v >= 9.5 ? Math.round(v).toLocaleString('en-US') : String(+v.toFixed(1)); };
+
+  function draw() {
+    const box = $('slip'), L = S.picks, spare = spareLegs().length, plus = `<button type="button" class="add" data-do="add"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M17 3v28M3 17h28" fill="none" stroke="currentColor" stroke-width="5"/></svg>${L.length ? 'Add a leg' : 'Add your first leg'}</button>`;
+    $('shuffle').disabled = !L.length || S.locked.size >= L.length;
+    if (!L.length) {
+      const upcoming = WEEK.games.some((g) => Date.parse(g.kick) > Date.now());
+      $('risk').setAttribute('aria-valuetext', 'No legs yet');
+      box.innerHTML = spare ? `<p class="lead">Your slip is empty</p><h2 class="odds">No bet</h2><p class="lead">Leaving it blank is a fine answer.</p><div class="legs">${plus}</div><div class="sums"></div>`
+        : `<p class="lead">${upcoming ? 'This week' : 'Right now'}</p><h2 class="odds">No bet</h2><p class="lead">${upcoming ? 'The stats agree with the market on every game that\'s left.' : 'The next games show up here once betting lines are posted.'}</p>
+        <ol class="legs blank" aria-hidden="true"><li></li><li></li><li></li></ol><div class="sums"></div>`;
+      return;
+    }
+    const p = prod(L, (l) => l.fair), d = prod(L, priceOf), k = S.stake, ev = p * d - 1;
+    const single = L.reduce((a, l) => a + l.fair * priceOf(l) - 1, 0) / L.length, avg = (v) => v >= 0 ? `makes ${money(v)}` : `loses ${money(-v)}`;
+    const skipped = WEEK.games.filter((g) => g.skip && Date.parse(g.kick) > Date.now()), t = TEST && TEST.leans[MIN_LEAN * 100];
+    const pays = k * d, short = '$' + (pays >= 100 ? Math.round(pays).toLocaleString('en-US') : pays.toFixed(2));
+    $('risk').setAttribute('aria-valuetext', `Hits 1 in ${oneIn(p)}, pays ${short}`);
+    box.innerHTML = `<div class="two"><div><p class="lead">${L.length > 1 ? 'This parlay hits' : 'This bet hits'} about</p><h2 class="odds">1 in ${oneIn(p)}</h2></div>
+        <div><p class="lead">and turns $${k} into</p><p class="pays">${short}</p></div></div>
+      <ol class="legs">${L.map((l, i) => drawLeg(l, i)).join('')}</ol>
+      ${L.length < MAX && spare ? plus : `<p class="full">${L.length >= MAX ? `That's the most this slip holds.` : 'No other games are left to add.'}</p>`}
+      <div class="sums">
+        <p class="pay"><label for="stake">A bet of $</label><input class="in" id="stake" inputmode="decimal" value="${k}" style="width:74px"> pays <b>${money(k * d)}</b> if ${L.length > 1 ? 'every leg' : 'it'} hits, at ${am(d)}.</p>
+        <p>${ev >= 0 ? `<b>The price is in your favor.</b> On average this bet ${avg(k * ev)}. Check the prices are still live.` : `<b>Keep this one on paper.</b> On average it ${avg(k * ev)}.`}
+          ${L.length > 1 ? `Split into ${L.length} single bets, the same money ${avg(k * single)}, and you'd lose all of it ${pct(prod(L, (l) => 1 - l.fair))} of the time instead of ${pct(1 - p)}.` : ''}</p>
+        ${t ? `<p>Betting every leg the stats liked since ${TEST.seasons[0]} ${t.roi < 0 ? 'lost' : 'made'} ${pct(Math.abs(t.roi), 1)}.</p>` : ''}
+        ${skipped.length ? `<p class="small">Not considered, because a quarterback changed recently: ${skipped.map(matchup).join('; ')}.</p>` : ''}
+      </div>
+      <div class="stub"><button type="button" class="log" data-do="log"${S.logged ? ' disabled' : ''}>${S.logged ? 'Saved below, graded after the games' : 'Save as a paper bet'}</button></div>`;
+  }
+
+  // ---------- your paper bets (saved in this browser only) ----------
+  const stored = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (_) { return []; } };
+  const store = (t) => { try { localStorage.setItem(KEY, JSON.stringify(t)); return true; } catch (_) { return false; } };
+  function gradeLeg(l) {
+    const r = WEEK.results[l.game];
+    if (!r) return l.res || null;
+    const x = (l.type === 'Total' ? r[0] + r[1] : r[0] - r[1]) - (l.line || 0);
+    return x === 0 ? 'push' : (x > 0) === (l.side === 'a') ? 'won' : 'lost';
+  }
+  function drawMine() {
+    const T = stored(), box = $('mine');
+    box.hidden = !T.length;
+    if (!T.length) return;
+    for (const t of T) for (const l of t.legs) l.res = gradeLeg(l);
+    store(T);
+    let staked = 0, back = 0;
+    const rows = T.map((t, i) => {
+      const lost = t.legs.some((l) => l.res === 'lost'), open = !lost && t.legs.some((l) => !l.res);
+      const pays = lost ? 0 : t.stake * prod(t.legs, (l) => l.res === 'push' ? 1 : l.d);
+      if (!open) { staked += t.stake; back += pays; }
+      return `<tr><th scope="row">${t.legs.map((l) => `${esc(l.pick)}${l.res ? ` (${l.res})` : ''}`).join('<br>')}</th><td>${open ? 'Waiting' : lost ? 'Lost' : `Paid ${money(pays)}`}</td><td>${money(t.stake)}</td><td>${am(prod(t.legs, (l) => l.d))}</td>
+        <td><button type="button" class="link" data-del="${i}" aria-label="Remove this ticket">Remove</button></td></tr>`;
+    }).reverse().join('');
+    const net = back - staked;
+    box.innerHTML = `<h2>${!staked ? 'Your paper bets' : net >= 0 ? `You're up ${money(net)} on paper` : `You're down ${money(-net)} on paper`}</h2><p>Saved in this browser only.</p>
+      <div class="scroll"><table><thead><tr><th scope="col">Legs</th><th scope="col">Result</th><th scope="col">Stake</th><th scope="col">Price</th><th scope="col"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  // ---------- the model's own record ----------
+  function drawRecord() {
+    if (!RECORD.length) return;
+    const done = RECORD.filter((r) => r.result && r.result !== 'push'), won = done.filter((r) => r.result === 'won').length;
+    const moved = RECORD.filter((r) => r.beat != null), beat = moved.filter((r) => r.beat).length, exp = done.reduce((a, r) => a + r.fair, 0);
+    $('record').hidden = false;
+    $('record').innerHTML = `<h2>${done.length ? `Live, it has won ${won} of ${done.length}` : `${RECORD.length} live picks, no results yet`}</h2>
+      <p>The strongest lean in each game is written down before kickoff and graded after.${done.length ? ` The market expected ${exp.toFixed(1)} wins.` : ''}${moved.length ? ` The line later moved toward the pick ${beat} of ${moved.length} times. Well over half, over many picks, would be the earliest sign of a real edge.` : ''}</p>
+      <div class="scroll"><table><thead><tr><th scope="col">Pick</th><th scope="col">Result</th><th scope="col">Price</th><th scope="col">Market</th><th scope="col">Stats</th><th scope="col">Line moved toward it</th></tr></thead><tbody>${
+      RECORD.slice(-12).reverse().map((r) => `<tr><th scope="row"><b>${esc(r.pick)}</b><br>${esc(r.match)}, week ${r.week}</th><td>${r.result ? r.result[0].toUpperCase() + r.result.slice(1) : 'Waiting'}</td><td>${am(dec(r.odds))}</td><td>${pct(r.fair)}</td><td class="stat">${pct(r.stats)}</td><td>${
+        !r.result ? '' : r.beat == null ? 'No change' : r.beat ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  // ---------- backtest ----------
+  function drawProof() {
+    if (!TEST) return;
+    const t = TEST.leans['5'], p = TEST.parlay, X = (v) => 56 + v * 412, Y = (v) => 400 - v * 380, cal = TEST.calibration, top = cal[cal.length - 1], low = cal[0];
+    const axis = [0, .5, 1].map((v) => `<text x="${X(v)}" y="422" text-anchor="${v === 1 ? 'end' : 'middle'}">${v * 100}%</text><text x="48" y="${Y(v) + 5}" text-anchor="end">${v * 100}%</text>`).join('');
+    const row = (r, n, a, b, c, d) => `<tr><th scope="row">${r}</th><td>${n.toLocaleString('en-US')}</td><td>${a}</td><td>${b}</td><td>${signed(c)}, ±${(d * 200).toFixed(0)}</td></tr>`;
+    $('proof').hidden = false;
+    $('proof').innerHTML = `<h2>${t.won > t.expected ? 'The stats edge past the market, barely' : "The stats don't beat the market"}</h2>
+      <div class="proof"><div><p>I replayed ${TEST.games.toLocaleString('en-US')} games from ${TEST.seasons[0]} to ${TEST.seasons[1]}, using only what was known before each week. The legs the stats liked by 5 points or more won ${pct(t.won, 1)} of the time. The market expected ${pct(t.expected, 1)}. So the slip counts on the market's number, not the stats'.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">Bet</th><th scope="col">Count</th><th scope="col">Won</th><th scope="col">Expected</th><th scope="col">Return</th></tr></thead><tbody>${
+        TYPES.map((k) => { const v = TEST.types[k]; return row(k, v.n, pct(v.won, 1), pct(v.expected, 1), v.roi, v.se); }).join('')}${row('All legs', t.n, pct(t.won, 1), pct(t.expected, 1), t.roi, t.se)}${
+        row('Weekly 3-leg parlay', p.n, pct(p.hit, 1), pct(p.expected, 1), p.roi, p.se)}</tbody></table></div>
+        <p class="small">At closing prices. The ± is roughly what luck alone could explain, in points.</p></div>
+      <div><svg viewBox="0 0 480 450" role="img" aria-label="Market predictions sit on the line where predicted chance equals actual wins. Stats-only predictions are too low for favorites and too high for underdogs.">
+        <path d="M${X(0)} ${Y(1)}V${Y(0)}H${X(1)}" fill="none" stroke="#18241e"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="#18241e"/>${axis}
+        ${cal.map((b) => `<rect x="${X(b.stats) - 6}" y="${Y(b.won) - 6}" width="12" height="12" transform="rotate(45 ${X(b.stats)} ${Y(b.won)})" fill="#d9622b"/>`).join('')}
+        ${cal.map((b) => `<circle cx="${X(b.market)}" cy="${Y(b.won)}" r="7" fill="#18241e"/>`).join('')}
+        <text x="${X(0) + 10}" y="${Y(1) + 6}">Actually won</text><text x="${X(1)}" y="444" text-anchor="end">Predicted chance</text>
+        <text x="${X(top.market) - 4}" y="${Y(top.won) + 34}">Market</text>
+        <text class="stat" x="${X(top.stats) - 16}" y="${Y(top.won) - 2}" text-anchor="end">Stats: too low on favorites</text>
+        <text class="stat" x="${X(low.stats) + 16}" y="${Y(low.won) + 6}">Stats: too high on underdogs</text></svg></div></div>`;
+  }
+
+  // ---------- events ----------
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || !WEEK) return;
+    if (b.dataset.del) { const t = stored(); t.splice(+b.dataset.del, 1); store(t); S.logged = false; draw(); return drawMine(); }
+    const li = b.closest('[data-leg]'), l = li && S.picks.find((x) => x.id === li.dataset.leg), what = b.dataset.do;
+    if (!what) return;
+    const at = li ? [...document.querySelectorAll('[data-leg]')].indexOf(li) : 0, nth = li ? [...li.querySelectorAll('button')].indexOf(b) : 0;
+    if (what === 'why') S.open.has(l.id) ? S.open.delete(l.id) : S.open.add(l.id);
+    if (what === 'lock') S.locked.has(l.id) ? S.locked.delete(l.id) : S.locked.add(l.id);
+    if (what === 'swap') { swap(l); S.open.delete(l.id); S.open.add(S.picks[at].id); } // keep the new leg open
+    if (what === 'drop') drop(l);
+    if (what === 'add') add();
+    if (what === 'shuffle') deal(.15);
+    if (what === 'log') {
+      S.logged = store([...stored(), { at: Date.now(), stake: S.stake, legs: S.picks.map((x) => ({ game: x.g.id, type: x.type, side: x.side, line: x.line, pick: x.type === 'Total' ? `${x.pick}, ${matchup(x.g)}` : x.pick, d: priceOf(x) })) }]);
+      drawMine();
+    }
+    draw();
+    if (what === 'add' || what === 'drop') (document.querySelector('.add') || $('shuffle')).focus({ preventScroll: true });
+    else if (li) document.querySelectorAll('[data-leg]')[at]?.querySelectorAll('button')[nth]?.focus({ preventScroll: true });
+  });
+  $('risk').addEventListener('input', (e) => { if (!WEEK) return; S.risk = +e.target.value; if (S.picks.length) deal(); draw(); });
+  document.addEventListener('change', (e) => {
+    const el = e.target; if (!WEEK) return;
+    if (el.id === 'stake') { const v = parseFloat(el.value.replace(/[$,]/g, '')); S.stake = v > 0 && v < 1e6 ? Math.round(v * 100) / 100 : 10; }
+    else if ('price' in el.dataset) { const id = el.closest('[data-leg]').dataset.leg; if (el.value.trim()) S.prices[id] = el.value; else delete S.prices[id]; }
+    else return;
+    S.logged = false;
+    // Wait for focus to move before redrawing. If a button is being pressed, let its click land first.
+    setTimeout(() => { const f = document.activeElement?.id; draw(); if (f) $(f)?.focus({ preventScroll: true }); }, 160);
+  });
+
+  // ---------- load ----------
+  const get = async (f) => { const r = await fetch('data/' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  (async () => {
+    $('risk').value = S.risk; // browsers restore the old position on reload
+    try { WEEK = await get('week.json'); }
+    catch (_) { $('slip').innerHTML = '<p class="lead" style="padding-bottom:26px">This week\'s games didn\'t load. Check your connection and reload.</p>'; return; }
+    [RECORD, TEST] = await Promise.all([get('record.json').then((r) => r.legs).catch(() => []), get('backtest.json').catch(() => null)]);
+    for (const g of WEEK.games) for (const l of g.legs) LEGS.push({ ...l, g });
+    const round = { WC: 'Wild card round', DIV: 'Divisional round', CON: 'Conference championships', SB: 'Super Bowl' }[WEEK.kind] || `NFL week ${WEEK.week}`;
+    $('fresh').textContent = `${WEEK.week ? round + '. ' : ''}Lines from ${new Date(WEEK.updated).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
+    add(); add(); draw(); drawMine(); drawProof(); drawRecord();
+  })();
+})();
+</script>
+<script>
+  // Exit goes back to the page you came from on this site (home or Work), or home if you landed here directly.
+  function exitProject(e) {
+    if (e) e.preventDefault();
+    try { if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) return history.back(); } catch (_) {}
+    location.href = '/';
+  }
+  document.querySelectorAll('[data-exit]').forEach(a => a.addEventListener('click', exitProject));
+</script>
+</body>
+</html>
