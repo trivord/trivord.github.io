@@ -1,5 +1,5 @@
 // Interactive page backgrounds with a toggle.
-//   particles: a flowing stream of fine cyan dust; hover parts it, click and hold blasts it outward.
+//   particles: a flowing stream of fine cyan dust; hover parts it, click and hold blasts new dust out that drifts back in.
 //   gravity:   circles orbiting the largest one; click to drop an asteroid, drag to aim and launch.
 (function () {
   'use strict';
@@ -18,28 +18,23 @@
 
   // =====================================================================
   // Scene 1: particle stream — thousands of fine cyan specks flowing along a
-  // drifting wave, with a few glowing ribbons. Hovering parts the stream;
-  // click and hold blasts it outward from the cursor.
+  // drifting wave, with a few glowing ribbons. Hovering parts the stream.
+  // Click and hold blasts new particles out of the cursor; they stay, slow
+  // down, and drift back to join the stream. Letting go sends out a shockwave.
   // =====================================================================
   var particles = (function () {
     var TINTS = ['0,214,255', '30,170,255', '110,236,255', '0,255,220', '200,248,255'];
     var TINT_WEIGHTS = [0.42, 0.25, 0.2, 0.09, 0.04];
-    var MAX_JETS = 1800;
-    var P = null, jets = [], glow = [], hold = null, boost = 0, simT = 0;
+    var P = null, glow = [], hold = null, boost = 0, simT = 0, waves = [];
 
-    function pickTint() {
-      var r = Math.random(), acc = 0;
-      for (var i = 0; i < TINTS.length; i++) { acc += TINT_WEIGHTS[i]; if (r < acc) return i; }
-      return 0;
-    }
+    function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.15; }
+    // colour by index range, so each colour is drawn in one contiguous pass
     function tintOf(i, n) {
       var r = i / n, acc = 0;
       for (var t = 0; t < TINTS.length; t++) { acc += TINT_WEIGHTS[t]; if (r < acc) return t; }
       return TINTS.length - 1;
     }
-    function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.15; }
 
-    // soft glow stamp for the slightly larger specks
     function makeGlow() {
       glow = TINTS.map(function (c) {
         var s = document.createElement('canvas'); s.width = s.height = 16;
@@ -54,53 +49,70 @@
     function centre(x) { return h * 0.52 + h * 0.13 * Math.sin(x * 0.0038 + simT * 0.45) + h * 0.045 * Math.sin(x * 0.011 - simT * 0.8); }
     function spread(x) { return h * 0.13 * (0.75 + 0.35 * Math.sin(x * 0.0026 - simT * 0.3)); }
 
+    function fill(q, i, x, y, vx, vy, extra) {
+      q.x[i] = x; q.y[i] = y; q.vx[i] = vx; q.vy[i] = vy;
+      q.off[i] = gauss() * (Math.random() < 0.1 ? 2.2 : 0.85);   // most hug the band, some stray wide
+      q.spd[i] = 0.35 + Math.random() * 0.9;
+      q.a[i] = extra ? 0.6 + Math.random() * 0.4 : 0.45 + Math.random() * 0.55;
+      q.size[i] = Math.random() < 0.07 ? 2.6 + Math.random() * 2 : 1 + Math.random() * 1.3;
+    }
+
+    // base specks fill [0, base); blasted specks live in [base, cap) and are recycled oldest-first once full
     function resize() {
       if (!glow.length) makeGlow();
-      var n = Math.round(Math.min(4600, Math.max(1500, w * h / 240)));
-      var old = P, keep = old ? Math.min(old.n, n) : 0;
-      var q = { n: n, x: new Float32Array(n), y: new Float32Array(n), vx: new Float32Array(n), vy: new Float32Array(n),
-                off: new Float32Array(n), spd: new Float32Array(n), a: new Float32Array(n), size: new Float32Array(n), tint: new Uint8Array(n) };
-      for (var i = 0; i < n; i++) {
-        if (i < keep) {
-          q.x[i] = old.x[i]; q.y[i] = old.y[i]; q.vx[i] = old.vx[i]; q.vy[i] = old.vy[i];
-          q.off[i] = old.off[i]; q.spd[i] = old.spd[i]; q.a[i] = old.a[i]; q.size[i] = old.size[i]; q.tint[i] = old.tint[i];
-        } else {
-          var x = Math.random() * w;
-          q.off[i] = gauss() * (Math.random() < 0.1 ? 2.2 : 0.85);   // most hug the band, some stray wide
-          q.x[i] = x; q.y[i] = centre(x) + q.off[i] * spread(x);
-          q.spd[i] = 0.35 + Math.random() * 0.9;
-          q.a[i] = 0.45 + Math.random() * 0.55;
-          q.size[i] = Math.random() < 0.07 ? 2.6 + Math.random() * 2 : 1 + Math.random() * 1.3;
-        }
-        q.tint[i] = tintOf(i, n);
+      var base = Math.round(Math.min(4600, Math.max(1500, w * h / 240)));
+      var extraCap = Math.round(Math.min(4500, base * 0.9));
+      var cap = base + extraCap, old = P;
+      var q = { base: base, extraCap: extraCap, limit: old ? Math.min(old.limit, extraCap) : extraCap, cap: cap, count: base, ring: 0,
+                x: new Float32Array(cap), y: new Float32Array(cap), vx: new Float32Array(cap), vy: new Float32Array(cap),
+                off: new Float32Array(cap), spd: new Float32Array(cap), a: new Float32Array(cap), size: new Float32Array(cap), tint: new Uint8Array(cap) };
+      var keepBase = old ? Math.min(old.base, base) : 0;
+      for (var i = 0; i < base; i++) {
+        if (i < keepBase) copy(old, i, q, i);
+        else { var x = Math.random() * w; fill(q, i, x, 0, 0, 0, false); q.y[i] = centre(x) + q.off[i] * spread(x); q.vx[i] = q.spd[i]; }
+        q.tint[i] = tintOf(i, base);
+      }
+      for (var e = 0; e < extraCap; e++) q.tint[base + e] = tintOf(e, extraCap);
+      if (old) {   // carry blasted particles over too
+        var keepExtra = Math.min(old.count - old.base, q.limit);
+        for (var k = 0; k < keepExtra; k++) copy(old, old.base + k, q, base + k);
+        q.count = base + keepExtra;
       }
       P = q;
     }
-
-    function jet(x, y, a, s) {
-      if (jets.length >= MAX_JETS) jets.shift();
-      var life = 45 + Math.random() * 45;
-      jets.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: life, max: life,
-                  size: 1.1 + Math.random() * 1.6, tint: pickTint() });
+    function copy(a, i, b, j) {
+      b.x[j] = a.x[i]; b.y[j] = a.y[i]; b.vx[j] = a.vx[i]; b.vy[j] = a.vy[i];
+      b.off[j] = a.off[i]; b.spd[j] = a.spd[i]; b.a[j] = a.a[i]; b.size[j] = a.size[i];
     }
 
-    function step() {
-      simT += 1 / 60;
-      var q = P, mx = mouse.x, my = mouse.y, act = mouse.active;
-      var held = !!hold;
-      boost += ((held ? 1 : 0) - boost) * (held ? 0.12 : 0.03);
-      var R = 130 + boost * 120, R2 = R * R, push = 0.9 + boost * 3.2;
+    function blast(x, y, angle, speed) {
+      var q = P, i;
+      if (q.count < q.base + q.limit) i = q.count++;
+      else { q.ring %= q.limit; i = q.base + q.ring; q.ring++; }
+      fill(q, i, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, true);
+    }
 
-      // holding the button keeps blasting jets of dust out of the cursor
+    function update() {
+      simT += 1 / 60;
+      var q = P, mx = mouse.x, my = mouse.y, act = mouse.active, held = !!hold;
+      boost += ((held ? 1 : 0) - boost) * (held ? 0.1 : 0.025);
+      var R = 140 + boost * 160, R2 = R * R, push = 1 + boost * 4;
+
       if (held) {
-        for (var k = 0; k < 32; k++) jet(mx, my, Math.random() * 6.283, 4 + Math.random() * 13);
+        hold.t++;
+        // the longer you hold, the harder it blasts
+        var rate = Math.min(90, 45 + hold.t * 0.5), power = Math.min(1.6, 1 + hold.t / 180);
+        for (var k = 0; k < rate; k++) blast(mx, my, Math.random() * 6.283, (5 + Math.random() * 16) * power);
       }
 
-      for (var i = 0; i < q.n; i++) {
+      // shockwave rings from letting go
+      for (var wv = waves.length - 1; wv >= 0; wv--) { waves[wv].r += 14; if (waves[wv].r > waves[wv].max) waves.splice(wv, 1); }
+
+      var n = q.count, base = q.base;
+      for (var i = 0; i < n; i++) {
         var x = q.x[i], y = q.y[i];
-        // flow: drift right along the river, settle back onto its lane
         var ty = centre(x) + q.off[i] * spread(x);
-        var fx = q.spd[i] * (1 + boost * 1.5), fy = (ty - y) * 0.025;
+        var fx = q.spd[i] * (1 + boost * 1.8), fy = (ty - y) * 0.025;
         if (act) {
           var dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
           if (d2 < R2 && d2 > 0.01) {
@@ -108,25 +120,23 @@
             q.vx[i] += dx / d * f; q.vy[i] += dy / d * f;
           }
         }
-        // relax toward the flow, like the original particles easing back to their drift
-        q.vx[i] += (fx - q.vx[i]) * 0.04; q.vy[i] += (fy - q.vy[i]) * 0.04;
+        for (var s = 0; s < waves.length; s++) {
+          var W = waves[s], ex = x - W.x, ey = y - W.y, ed = Math.sqrt(ex * ex + ey * ey), band = Math.abs(ed - W.r);
+          if (band < 40 && ed > 0.5) { var kick = (1 - band / 40) * W.power * (1 - W.r / W.max); q.vx[i] += ex / ed * kick; q.vy[i] += ey / ed * kick; }
+        }
+        // blasted specks glide back more slowly, so you can watch them float home
+        var ease = i < base ? 0.04 : 0.022;
+        q.vx[i] += (fx - q.vx[i]) * ease; q.vy[i] += (fy - q.vy[i]) * ease;
         x += q.vx[i]; y += q.vy[i];
         if (x > w + 8) { x = -8; y = centre(x) + q.off[i] * spread(x); q.vx[i] = q.spd[i]; q.vy[i] = 0; }
         else if (x < -8) x = w + 8;
-        if (y < -40) y = h + 40; else if (y > h + 40) y = -40;
+        if (y < -60) { y = -60; q.vy[i] = Math.abs(q.vy[i]) * 0.3; }
+        else if (y > h + 60) { y = h + 60; q.vy[i] = -Math.abs(q.vy[i]) * 0.3; }
         q.x[i] = x; q.y[i] = y;
-      }
-
-      for (var j = jets.length - 1; j >= 0; j--) {
-        var p = jets[j];
-        p.vx = p.vx * 0.95 + 0.04; p.vy *= 0.95;   // slow down, then get swept along with the stream
-        p.x += p.vx; p.y += p.vy;
-        if (--p.life <= 0) jets.splice(j, 1);
       }
     }
 
     function ribbons() {
-      // a few luminous strands riding the wave, brightest toward the right
       var g = ctx.createLinearGradient(0, 0, w, 0);
       g.addColorStop(0, 'rgba(0,214,255,0)');
       g.addColorStop(0.4, 'rgba(0,214,255,0.12)');
@@ -139,44 +149,63 @@
           x < 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         }
         ctx.strokeStyle = g;
-        ctx.lineWidth = k === 1 ? 2 : 1;
-        ctx.globalAlpha = 0.25 + 0.15 * boost; ctx.lineWidth += 5; ctx.stroke();   // soft glow pass
-        ctx.globalAlpha = 0.8; ctx.lineWidth -= 5; ctx.stroke();
+        ctx.lineWidth = (k === 1 ? 2 : 1) + 5;
+        ctx.globalAlpha = 0.25 + 0.25 * boost; ctx.stroke();   // soft glow pass
+        ctx.lineWidth -= 5;
+        ctx.globalAlpha = 0.8; ctx.stroke();
       }
     }
 
-    function draw() {
+    function drawRange(from, to, lift) {
       var q = P;
-      ctx.globalCompositeOperation = 'lighter';
-      ribbons();
-      var lift = 1 + boost * 0.5;
-      for (var t = 0, i = 0; t < TINTS.length; t++) {
+      for (var t = 0, i = from; t < TINTS.length && i < to; t++) {
         ctx.fillStyle = 'rgb(' + TINTS[t] + ')';
-        for (; i < q.n && q.tint[i] === t; i++) {
+        for (; i < to && q.tint[i] === t; i++) {
           var s = q.size[i];
           ctx.globalAlpha = Math.min(1, q.a[i] * lift);
           if (s > 2.2) ctx.drawImage(glow[t], q.x[i] - s * 1.6, q.y[i] - s * 1.6, s * 3.2, s * 3.2);
           else ctx.fillRect(q.x[i] - s / 2, q.y[i] - s / 2, s, s);
         }
       }
-      for (var j = 0; j < jets.length; j++) {
-        var p = jets[j], k = p.life / p.max;
-        ctx.globalAlpha = Math.min(1, k * 1.4);
-        ctx.fillStyle = 'rgb(' + TINTS[p.tint] + ')';
-        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+
+    function draw() {
+      var q = P, lift = 1 + boost * 0.5;
+      ctx.globalCompositeOperation = 'lighter';
+      ribbons();
+      drawRange(0, q.base, lift);
+      drawRange(q.base, q.count, lift);
+      for (var s = 0; s < waves.length; s++) {
+        var W = waves[s];
+        ctx.globalAlpha = 0.35 * (1 - W.r / W.max);
+        ctx.strokeStyle = 'rgb(110,236,255)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(W.x, W.y, W.r, 0, 6.283); ctx.stroke();
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
 
     return {
-      hint: 'Hover to part the stream. Click and hold to blast it outward.',
-      touchHint: 'Drag to part the stream. Press and hold to blast it outward.',
+      hint: 'Hover to part the stream. Click and hold to blast it, then let go.',
+      touchHint: 'Drag to part the stream. Press and hold to blast it, then let go.',
       start: function () { resize(); },
       resize: resize,
-      frame: function () { step(); draw(); },
-      down: function (x, y, id) { hold = { id: id }; mouse.x = x; mouse.y = y; mouse.active = true; return true; },
-      up: function (id) { if (hold && hold.id === id) hold = null; },
+      update: update,
+      draw: draw,
+      // called when the page has been running slowly: keep fewer blasted particles
+      degrade: function () {
+        var q = P, next = Math.max(600, Math.round(q.limit * 0.6));
+        if (next >= q.limit) return;
+        q.limit = next;
+        if (q.count > q.base + q.limit) q.count = q.base + q.limit;
+      },
+      down: function (x, y, id) { hold = { id: id, t: 0 }; mouse.x = x; mouse.y = y; mouse.active = true; return true; },
+      up: function (id) {
+        if (!hold || hold.id !== id) return;
+        // letting go releases a shockwave, bigger the longer you held
+        waves.push({ x: mouse.x, y: mouse.y, r: 10, max: 260 + Math.min(hold.t, 240) * 1.5, power: 2.5 + Math.min(hold.t, 240) / 40 });
+        hold = null;
+      },
       cancel: function () { hold = null; }
     };
   })();
@@ -417,7 +446,8 @@
       touchHint: 'Tap to drop an asteroid into orbit.',
       start: start,
       resize: resize,
-      frame: function (now) { step(now); draw(now); },
+      update: function (now) { step(now); },
+      draw: function (now) { draw(now); },
       down: function (x, y, id) { aim = { x: x, y: y, px: x, py: y, id: id }; return true; },
       move: function (x, y, id) { if (aim && aim.id === id) { aim.px = x; aim.py = y; } },
       up: function (id) {
@@ -452,19 +482,37 @@
     if (reduced) render(performance.now());
   }
 
+  // used for the still image when motion is reduced
   function render(now) {
     ctx.clearRect(0, 0, w, h);
-    scene.frame(now);
+    scene.update(now);
+    scene.draw(now);
   }
 
-  var running = false;
+  // The simulation advances in fixed 1/60 s steps, so it runs at the same speed
+  // on 60 Hz and 120 Hz screens. Only one loop can exist: the pending frame is
+  // cancelled on stop, and start() does nothing while one is already scheduled.
+  var STEP = 1000 / 60, rafId = 0, lastT = 0, acc = 0, slow = 0;
   function loop(now) {
-    if (!running) return;
-    render(now);
-    requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
+    var dt = now - lastT; lastT = now;
+    if (dt > 250 || dt < 0) dt = STEP;          // after a pause, carry on instead of fast-forwarding
+    // about a second of frames slower than ~40 fps: ask the scene to lighten up
+    slow = dt > 25 ? slow + 1 : Math.max(0, slow - 2);
+    if (slow > 45) { slow = 0; if (scene.degrade) scene.degrade(); }
+    acc += dt;
+    var steps = 0;
+    while (acc >= STEP && steps < 4) { scene.update(now); acc -= STEP; steps++; }
+    if (steps === 4) acc = 0;                   // falling behind: drop the backlog rather than speed up
+    ctx.clearRect(0, 0, w, h);
+    scene.draw(now);
   }
-  function start() { if (!running && !reduced) { running = true; requestAnimationFrame(loop); } }
-  function stop() { running = false; }
+  function start() {
+    if (rafId || reduced || document.hidden) return;
+    lastT = performance.now(); acc = 0;
+    rafId = requestAnimationFrame(loop);
+  }
+  function stop() { if (rafId) cancelAnimationFrame(rafId); rafId = 0; }
 
   // ---- toggle UI ----
   var hintEl = document.getElementById('bg-hint'), hintTimer;
