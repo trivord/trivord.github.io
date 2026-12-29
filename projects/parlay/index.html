@@ -32,6 +32,9 @@
   .link:hover { text-decoration-thickness: 3px; }
 
   .table { max-width: 688px; margin: 0 auto; padding: 14px 24px 64px; }
+  nav { display: flex; flex-wrap: wrap; gap: 0 28px; }
+  nav a { text-underline-offset: 4px; }
+  nav [aria-current] { font-weight: 600; text-decoration-thickness: 3px; text-underline-offset: 6px; }
   .back { display: inline-flex; align-items: center; min-height: 44px; }
   h1 { font-size: 34px; margin: 10px 0 14px; }
   .ask { display: block; font-size: 20px; }
@@ -126,7 +129,11 @@
 <body>
 <main>
 <div class="table">
-  <a class="back" href="/" data-exit>Back to Tyler's site</a>
+  <nav aria-label="Pages">
+    <a class="back" href="/">Home</a>
+    <a class="back" href="./" aria-current="page">Parlay slip</a>
+    <a class="back" href="conditions.html">Game conditions</a>
+  </nav>
     <section>
       <h1>Parlay generator</h1>
       <label class="ask" for="risk">How much risk do you want?</label>
@@ -371,6 +378,13 @@
     setTimeout(() => { const f = document.activeElement?.id; draw(); if (f) $(f)?.focus({ preventScroll: true }); }, 160);
   });
 
+  // Two legs to begin with. A link from Game Conditions (?game=...) starts with that game's best leg, locked.
+  function start() {
+    const id = new URLSearchParams(location.search).get('game'), lean = candidates().filter((l) => l.g.id === id).sort((a, b) => leanOf(b) - leanOf(a))[0];
+    if (lean) { S.picks.push(lean); S.locked.add(lean.id); }
+    add(); if (S.picks.length < 2) add();
+  }
+
   // ---------- load ----------
   const get = async (f) => { const r = await fetch('data/' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); return r.json(); };
   (async () => {
@@ -381,18 +395,9 @@
     for (const g of WEEK.games) for (const l of g.legs) LEGS.push({ ...l, g });
     const round = { WC: 'Wild card round', DIV: 'Divisional round', CON: 'Conference championships', SB: 'Super Bowl' }[WEEK.kind] || `NFL week ${WEEK.week}`;
     $('fresh').textContent = `${WEEK.week ? round + '. ' : ''}Lines from ${new Date(WEEK.updated).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
-    add(); add(); draw(); drawMine(); drawProof(); drawRecord();
+    start(); draw(); drawMine(); drawProof(); drawRecord();
   })();
 })();
-</script>
-<script>
-  // Exit goes back to the page you came from on this site (home or Work), or home if you landed here directly.
-  function exitProject(e) {
-    if (e) e.preventDefault();
-    try { if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) return history.back(); } catch (_) {}
-    location.href = '/';
-  }
-  document.querySelectorAll('[data-exit]').forEach(a => a.addEventListener('click', exitProject));
 </script>
 </body>
 </html>

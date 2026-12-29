@@ -8,6 +8,8 @@ nflverse (CC BY 4.0), rates every team, and writes:
   projects/parlay/data/record.json    every leg the model leaned to, then graded
   projects/parlay/data/backtest.json  only with --backtest (slow, run by hand)
 
+It also calls nfl_conditions.py, which writes the data for projects/parlay/conditions.html.
+
 Run by .github/workflows/nfl.yml. To run it yourself:
     pip install pandas numpy
     python _scripts/fetch_nfl.py
@@ -372,6 +374,11 @@ def main():
     rows = update_record(g, week)
     print(f"Week {week['week']}: {len(week['games'])} games, {sum(x['skip'] for x in week['games'])} skipped for a new "
           f"quarterback, {len(rows)} legs in the record")
+    try:
+        import nfl_conditions
+        nfl_conditions.update(g, week)
+    except Exception as err:  # the parlay page should still update if this part breaks
+        print(f"::warning::Game Conditions data was not updated: {type(err).__name__}: {err}")
 
 
 if __name__ == "__main__":

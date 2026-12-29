@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Game Conditions — Tyler Rivord</title>
+<meta name="description" content="Pick an upcoming NFL game and see how wind, cold, domes and travel usually change what its players do.">
+<meta name="theme-color" content="#1f4a3a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Libre+Franklin:wght@400;600&display=swap">
+<style>
+  /* A football field. Midfield is a player's season average, and conditions gain or lose him yards from there.
+     Shares the parlay page's felt, slip and type. Orange = what the stats say, as on the slip.
+     It's a lighter orange here because it sits on green instead of paper. */
+  :root { --felt: #1f4a3a; --slip: #f6f7f1; --ink: #18241e; --stats: #ff9a5e; --gothic: 'League Gothic', 'Arial Narrow', Impact, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--felt); }
+  body { color: var(--slip); font: 400 17px/1.5 'Libre Franklin', 'Franklin Gothic Book', Arial, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  h1, h2, p { margin: 0; }
+  h1, h2 { font-family: var(--gothic); font-weight: 400; }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  a { color: inherit; text-underline-offset: 4px; }
+  b { font-weight: 600; }
+  :focus-visible { outline: 3px solid var(--stats); outline-offset: 2px; }
+  .page { max-width: 1140px; margin: 0 auto; padding: 14px 24px 56px; }
+  .small { font-size: 15px; }
+
+  nav { display: flex; flex-wrap: wrap; gap: 0 28px; }
+  nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  nav a[aria-current] { font-weight: 600; text-decoration-thickness: 3px; text-underline-offset: 6px; }
+  .pick { margin-top: 10px; }
+  .pick label { display: block; }
+  .sel { position: relative; display: inline-block; max-width: 100%; }
+  .sel select { appearance: none; -webkit-appearance: none; min-height: 48px; max-width: 100%; padding: 0 38px 0 0; font-size: 21px; font-weight: 600; background: none; border: 0; border-bottom: 2px solid var(--slip); border-radius: 0; cursor: pointer; text-overflow: ellipsis; }
+  .sel option, .sel optgroup { background: #fff; color: #18241e; font-size: 16px; }
+  .sel svg { position: absolute; right: 6px; top: 16px; width: 18px; height: 18px; pointer-events: none; }
+  #when { margin-top: 8px; }
+  h1 { margin-top: 26px; max-width: 21ch; font-size: clamp(44px, 7.4vw, 84px); line-height: .98; text-wrap: balance; }
+
+  .cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 36px 56px; margin-top: 26px; }
+  .left { flex: 999 1 540px; min-width: 0; }
+  .sky { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 36px; margin-bottom: 22px; }
+  .sky .w { flex: 1 1 260px; }
+  .sky .c { display: inline-flex; align-items: center; gap: 12px; min-height: 48px; }
+  .sky .f { flex: 1 1 100%; }
+  .sky[hidden] { display: none; }
+  .link { min-height: 44px; text-decoration: underline; text-underline-offset: 4px; }
+  input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(--slip); }
+  input[type=range] { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 48px; margin: 0; background: none; cursor: grab; }
+  input[type=range]:active { cursor: grabbing; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; background: var(--slip); }
+  input[type=range]::-moz-range-track { height: 4px; background: var(--slip); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 34px; height: 34px; margin-top: -15px; border-radius: 50%; border: 6px double var(--ink); background: var(--slip); }
+  input[type=range]::-moz-range-thumb { width: 34px; height: 34px; border-radius: 50%; border: 6px double var(--ink); background: var(--slip); }
+
+  .field { position: relative; border: 3px solid var(--slip); padding-bottom: 12px; }
+  .field > i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(246, 247, 241, .28); }
+  .field > i.mid { width: 4px; margin-left: -2px; background: rgba(246, 247, 241, .75); }
+  .marks { position: relative; height: 40px; font: 24px/32px var(--gothic); }
+  .marks span { position: absolute; top: 5px; transform: translateX(-50%); padding: 0 7px; background: var(--felt); white-space: nowrap; }
+  .field h2 { position: relative; padding: 16px 12px 2px; font-size: 34px; line-height: 1.1; }
+  .field h2 span, .row b, .row .num { background: var(--felt); }
+  .field h2 span { padding-right: 8px; }
+  .player { position: relative; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; min-height: 44px; padding: 9px 12px 4px; }
+  .row > span { background: var(--felt); padding: 0 6px 0 0; }
+  .row .num { padding: 0 0 0 6px; white-space: nowrap; }
+  .row:hover .nm { text-decoration: underline; text-underline-offset: 4px; }
+  .run { position: relative; height: 26px; }
+  .run i { position: absolute; transition: left .15s, width .15s; }
+  .run .bar { top: 9px; height: 8px; background: var(--stats); }
+  .run .avg { left: 50%; top: 3px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; border: 3px solid var(--slip); background: var(--felt); }
+  .run .now { top: 1px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; background: var(--stats); }
+  .why { margin: 8px 12px 12px; padding: 10px 14px 12px; background: var(--slip); color: var(--ink); font-size: 15px; }
+  .why div { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; border-bottom: 1px solid #b9c2b6; }
+  .why div b { white-space: nowrap; }
+  .why p { margin-top: 10px; }
+  .gone { position: relative; padding: 8px 12px 0; font-size: 15px; }
+  .gone span { background: var(--felt); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .how { margin-top: 12px; }
+
+  .slip { flex: 1 1 330px; min-width: 0; background: var(--slip); color: var(--ink); padding: 24px 24px 14px; }
+  .slip :focus-visible { outline-color: #a8430f; }
+  .slip .lead { font-size: 19px; }
+  .slip .big { font: 104px/.9 var(--gothic); margin-top: 6px; }
+  .slip dl { margin: 20px 0 0; border-top: 3px solid var(--ink); }
+  .slip dl div { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--ink); }
+  .slip dd { margin: 0; font-weight: 600; }
+  .slip dl + p { margin-top: 14px; }
+  .slip p.small { margin-top: 10px; }
+  .slip a { display: inline-flex; align-items: center; min-height: 48px; margin-top: 4px; font-weight: 600; }
+  footer { margin-top: 44px; max-width: 74ch; font-size: 15px; }
+  footer p + p { margin-top: 6px; }
+  @media (max-width: 640px) { .page { padding: 6px 14px 40px; } .slip { padding: 20px 18px 12px; } }
+  @media (prefers-reduced-motion: reduce) { .run i { transition: none; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <nav aria-label="Pages">
+    <a href="/">Home</a>
+    <a href="./">Parlay slip</a>
+    <a href="conditions.html" aria-current="page">Game conditions</a>
+  </nav>
+  <div id="app" hidden>
+    <div class="pick">
+      <label for="game">Pick a game</label>
+      <span class="sel"><select id="game"></select><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+      <p id="when"></p>
+    </div>
+    <h1 id="headline"></h1>
+    <div class="cols">
+      <section class="left" aria-label="Players">
+        <div class="sky" id="sky">
+          <div class="w"><label for="wind">Wind during the game: <b id="mph"></b></label><input type="range" id="wind" min="0" max="30" step="1"></div>
+          <label class="c"><input type="checkbox" id="cold"><span id="coldtext"></span></label>
+          <p class="f small"><span id="forecast" aria-live="polite"></span> <button type="button" class="link" id="reset" hidden>Back to the forecast</button></p>
+        </div>
+        <div class="field" id="field"></div>
+        <p class="how small">Yards gained or lost against each player's season average. The open circle is his average, and orange is this game. Tap a name for the reasons.</p>
+      </section>
+      <section class="slip" id="slip" aria-label="Score"></section>
+    </div>
+  </div>
+  <h1 id="msg">Loading the games</h1>
+  <footer>
+    <p id="method"></p>
+    <p>Suggestions, not guarantees. 21+. Gambling problem? Call <a href="tel:18004262537">1-800-GAMBLER</a>.</p>
+    <p>Data: <a href="https://github.com/nflverse/nflverse-data">nflverse</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, combined with this site's own estimates. <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, CC BY 4.0.</p>
+  </footer>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const STAT = { QB: 'passing', RB: 'rushing', WR: 'receiving' }, WIDEST = 48;
+  const signed = (v, n = 1) => { const r = Math.abs(v).toFixed(n); return +r === 0 ? '0' : (v < 0 ? '−' : '+') + r; };
+  let E, GAMES = [], G, open = new Set(), sky = {}; // sky: wind, cold and the forecast for the game on screen
+  const forecasts = new Map();
+
+  // ---------- the math ----------
+  const indoors = (g) => g.roof !== 'outdoors' && g.roof !== 'open';
+  // Turn mph into the factor the effects were measured with: nothing below "calm", then one per mph
+  const gust = (mph) => Math.max(0, Math.min(E.cap, mph) - E.calm);
+  const now = (away) => ({ wind: indoors(G) ? 0 : gust(sky.wind), cold: !indoors(G) && sky.cold ? 1 : 0, indoor: indoors(G) ? 1 : 0, away: away || G.neutral ? 1 : 0, division: G.division });
+  const FACTORS = ['wind', 'cold', 'indoor', 'away', 'division'];
+
+  // A season average already includes some wind, domes and road games. Only the difference from that usual mix counts.
+  function shift(p, away) {
+    const n = now(away), e = E.players[p.role];
+    const parts = FACTORS.filter((f) => e[f].clear).map((f) => [f, e[f].yards * (n[f] - p.usual[f])]);
+    return { parts, yards: Math.max(-p.avg, parts.reduce((a, x) => a + x[1], 0)) };
+  }
+  function points() {
+    const n = now(false);
+    return ['wind', 'cold', 'indoor', 'division'].reduce((a, f) => a + (E.total[f].clear ? E.total[f].points * (n[f] - E.total[f].usual) : 0), G.total);
+  }
+
+  // ---------- words ----------
+  const LABEL = {
+    wind: () => gust(sky.wind) && !indoors(G) ? 'Wind' : 'Calmer than he\'s used to', cold: () => `Under ${E.cold}°F`,
+    indoor: () => indoors(G) ? 'Indoors' : 'Outdoors, and he plays inside a lot',
+    away: (a) => G.neutral ? 'Not at home' : a ? 'On the road' : 'At home', division: () => G.division ? 'Division rival' : 'Not a division rival' };
+  function history(p) {
+    const say = (h, where) => !h[0] ? `He has no games on record ${where}.` : `In ${h[0]} ${h[0] === 1 ? 'game' : 'games'} ${where}, he's averaged ${h[1] ? `${Math.abs(h[1])} ${Math.abs(h[1]) === 1 ? 'yard' : 'yards'} ${h[1] < 0 ? 'below' : 'above'} his usual` : 'exactly his usual'}.`;
+    if (indoors(G)) return say(p.hist.indoor, 'indoors');
+    if (sky.wind >= 15) return say(p.hist.wind, 'with wind of 15 mph or more');
+    if (sky.cold) return say(p.hist.cold, `under ${E.cold}°F`);
+    return '';
+  }
+  function headline() {
+    const qb = [[G.away, true], [G.home, false]].flatMap(([s, a]) => s.players.filter((p) => p.role === 'QB').map((p) => [p, a]));
+    const mean = (f) => qb.length ? qb.reduce((t, [p, a]) => t + f(shift(p, a)), 0) / qb.length : 0;
+    const who = qb.length > 1 ? 'each quarterback' : 'the quarterback';
+    if (indoors(G)) { const n = Math.round(mean((x) => x.yards)); return `Indoors, so no weather to worry about.${Math.abs(n) >= 5 ? ` Quarterbacks ${n < 0 ? 'lose' : 'gain'} about ${Math.abs(n)} yards.` : ''}`; }
+    if (sky.waiting) return 'Checking the forecast';
+    if (!sky.forecast && !sky.mine) return 'No forecast yet. Set the wind to see what it does.';
+    const lost = Math.round(-mean((x) => x.parts.filter(([f]) => f === 'wind' || f === 'cold').reduce((t, [, v]) => t + v, 0)));
+    if (gust(sky.wind) >= 4 && lost > 0) return `${sky.wind} mph wind${sky.cold ? ' and the cold' : ''} could cost ${who} about ${lost} yards`;
+    if (gust(sky.wind) >= 4) return `${sky.wind} mph wind should mean less passing and more running`;
+    if (sky.cold) return 'Cold, but not much wind. Expect close to normal numbers.';
+    return 'Nothing unusual here. Expect close to normal numbers.';
+  }
+
+  // ---------- drawing ----------
+  function player(p, away) {
+    const s = shift(p, away), x = 50 + Math.max(-WIDEST, Math.min(WIDEST, s.yards)), key = p.name + p.role, isOpen = open.has(key), h = history(p);
+    const parts = s.parts.filter(([, v]) => Math.abs(v) >= .5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    return `<div class="player"><button type="button" class="row" data-p="${esc(key)}" aria-expanded="${isOpen}"><span><b class="nm">${esc(p.name)}</b> ${STAT[p.role]}</span><span class="num">${Math.round(p.avg)} → <b>${Math.round(p.avg + s.yards)}</b></span></button>
+      <div class="run" role="img" aria-label="${signed(s.yards, 0)} yards against his season average"><i class="bar" style="left:${Math.min(50, x)}%;width:${Math.abs(x - 50)}%"></i><i class="avg"></i><i class="now" style="left:${x}%"></i></div>
+      ${isOpen ? `<div class="why">${parts.map(([f, v]) => `<div><span>${LABEL[f](away)}</span><b>${signed(v)}</b></div>`).join('') || '<div><span>Nothing moves him by even half a yard.</span></div>'}
+        ${h ? `<p><b>For fun, not counted:</b> ${h}</p>` : ''}<p>Season average from ${p.games} games.</p></div>` : ''}</div>`;
+  }
+  function side(s, away) {
+    const notes = [s.missing.length ? `Left out: ${s.missing.map(esc).join(', ')}.` : '', s.reported ? '' : 'Final injury report not in yet.'].filter(Boolean).join(' ');
+    return `<h2><span>${esc(s.name)}</span></h2>${s.players.map((p) => player(p, away)).join('')}${notes ? `<p class="gone"><span>${notes}</span></p>` : ''}`;
+  }
+  function draw() {
+    const inside = indoors(G), kick = new Date(G.kick);
+    $('when').textContent = `${kick.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${G.place ? ` at ${G.place}` : ''}.${G.roof === 'retractable' ? ' The roof can open here. This assumes it\'s closed.' : ''}`;
+    $('headline').textContent = headline();
+    $('sky').hidden = inside;
+    if (!inside) {
+      $('wind').value = sky.wind; $('cold').checked = sky.cold; $('coldtext').textContent = `Under ${E.cold}°F`;
+      $('mph').textContent = sky.waiting ? '…' : `${sky.wind}${sky.wind >= 30 ? '+' : ''} mph`;
+      $('wind').setAttribute('aria-valuetext', `${sky.wind} mph`);
+      const f = sky.forecast;
+      $('forecast').textContent = sky.waiting ? 'Getting the forecast.' : f ? `Forecast: ${f.wind} mph wind and ${f.temp}°F.${sky.mine ? '' : ' Drag the wind to see what changes.'}`
+        : `${G.at ? "The forecast didn't load" : 'No forecast for this stadium'}, so set the wind yourself.`;
+      $('reset').hidden = !(f && sky.mine);
+    }
+    const yard = [-40, -30, -20, -10, 0, 10, 20, 30, 40];
+    $('field').innerHTML = yard.map((v) => `<i${v ? '' : ' class="mid"'} style="left:${50 + v}%" aria-hidden="true"></i>`).join('')
+      + `<div class="marks" aria-hidden="true">${[[-40, '−40'], [-20, '−20'], [0, 'His average'], [20, '+20'], [40, '+40']].map(([v, t]) => `<span style="left:${50 + v}%">${t}</span>`).join('')}</div>`
+      + side(G.away, true) + side(G.home, false);
+    const total = points(), diff = total - G.line, rows = [[G.home.name, ((total + G.margin) / 2).toFixed(0)], [G.away.name, ((total - G.margin) / 2).toFixed(0)], ['In average conditions', G.total.toFixed(1)], ['Betting line', G.line.toFixed(1)]];
+    const newQb = [G.away, G.home].filter((s) => s.newQb).map((s) => esc(s.name));
+    $('slip').innerHTML = `<p class="lead">For the teams, that adds up to about</p><p class="big">${total.toFixed(1)}</p><p class="lead">total points</p>
+      <dl>${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${b}</dd></div>`).join('')}</dl>
+      <p>${Math.abs(diff) < 1 ? "That's right on the betting line." : `That's ${Math.abs(diff).toFixed(1)} points ${diff < 0 ? 'under' : 'over'} the betting line. ${newQb.length ? '' : 'The line usually has the weather priced in already.'}`}
+      ${newQb.length ? `<b>${newQb.join(' and ')} ${newQb.length > 1 ? 'have' : 'has'} a new quarterback</b>, and the score doesn't know that. Trust the line more here.` : ''}</p>
+      <p class="small">Games usually land about ${Math.round(E.total_miss)} points away from the line itself, so treat this as a nudge.</p>
+      ${G.slip ? `<a href="./?game=${encodeURIComponent(G.id)}">Build a parlay with this game</a>` : ''}`;
+  }
+
+  // ---------- forecast ----------
+  // Averages the three hours from kickoff. Asked for in the browser, so it's fresh whenever someone looks.
+  async function forecast(g) {
+    if (!g.at) return null;
+    const hour = (t) => new Date(t).toISOString().slice(0, 13) + ':00', start = Date.parse(g.kick);
+    const q = new URLSearchParams({ latitude: g.at[0], longitude: g.at[1], hourly: 'temperature_2m,wind_speed_10m', temperature_unit: 'fahrenheit', wind_speed_unit: 'mph', timezone: 'GMT', start_hour: hour(start), end_hour: hour(start + 3 * 36e5) });
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+    try {
+      const r = await fetch('https://api.open-meteo.com/v1/forecast?' + q, { signal: stop.signal });
+      const h = r.ok && (await r.json()).hourly, mean = (a) => { const x = (a || []).filter(Number.isFinite); return x.length ? Math.round(x.reduce((s, v) => s + v, 0) / x.length) : null; };
+      const f = h && { wind: mean(h.wind_speed_10m), temp: mean(h.temperature_2m) };
+      return f && f.wind != null && f.temp != null ? f : null;
+    } catch (_) { return null; } finally { clearTimeout(timer); }
+  }
+  const useForecast = (f) => { sky = { wind: f ? Math.min(30, f.wind) : E.calm, cold: !!f && f.temp < E.cold, forecast: f, mine: false }; };
+  async function show(id) {
+    G = GAMES.find((g) => g.id === id) || GAMES[0];
+    $('game').value = G.id;
+    const first = G.away.players[0]; open = new Set(innerWidth > 900 && first ? [first.name + first.role] : []);
+    const g = G;
+    if (indoors(g)) { sky = { wind: 0, cold: false }; return draw(); }
+    if (!forecasts.has(g.id)) {
+      sky = { wind: E.calm, cold: false, waiting: true }; draw();
+      const f = await forecast(g);
+      if (f) forecasts.set(g.id, f);
+      if (G !== g || sky.mine) { if (G === g) { sky.forecast = f; draw(); } return; } // they moved on, or already set their own weather
+      useForecast(f);
+    } else useForecast(forecasts.get(g.id));
+    draw();
+  }
+
+  // ---------- events ----------
+  $('game').addEventListener('change', (e) => { remember(e.target.value); show(e.target.value); });
+  const remember = (id) => { try { window.history.replaceState(null, '', '#' + id); } catch (_) {} };
+  addEventListener('hashchange', () => { if (G) show(location.hash.slice(1)); });
+  $('wind').addEventListener('input', (e) => { sky.wind = +e.target.value; sky.mine = true; sky.waiting = false; draw(); });
+  $('cold').addEventListener('change', (e) => { sky.cold = e.target.checked; sky.mine = true; sky.waiting = false; draw(); });
+  $('reset').addEventListener('click', () => { useForecast(sky.forecast); draw(); $('wind').focus({ preventScroll: true }); });
+  $('field').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-p]'); if (!b) return;
+    const k = b.dataset.p; open.has(k) ? open.delete(k) : open.add(k); draw();
+    [...$('field').querySelectorAll('[data-p]')].find((x) => x.dataset.p === k)?.focus({ preventScroll: true });
+  });
+
+  // ---------- load ----------
+  const get = async (f) => { const r = await fetch('data/' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  (async () => {
+    try { let d; [E, d] = await Promise.all([get('effects.json'), get('conditions.json')]); GAMES = d.games.filter((g) => Date.parse(g.kick) > Date.now()).sort((a, b) => Date.parse(a.kick) - Date.parse(b.kick)); }
+    catch (_) { $('msg').textContent = "The games didn't load. Check your connection and reload."; return; }
+    const used = (f) => ['QB', 'RB', 'WR'].filter((r) => E.players[r][f].clear);
+    $('method').textContent = `Effects come from every game from ${E.seasons[0]} to ${E.seasons[1]}, measured against each player's own season. Only clear ones count${used('cold').includes('WR') ? '' : ', which is why cold never moves receivers'}. Long trips are left out because the data doesn't show they matter.`;
+    if (!GAMES.length) { $('msg').textContent = 'No games to show right now. They appear here once betting lines are posted.'; return; }
+    const day = (g) => new Date(g.kick).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), days = [...new Set(GAMES.map(day))];
+    $('game').innerHTML = days.map((d) => `<optgroup label="${esc(d)}">${GAMES.filter((g) => day(g) === d).map((g) => `<option value="${esc(g.id)}">${esc(g.away.name)} ${g.neutral ? 'vs.' : 'at'} ${esc(g.home.name)}</option>`).join('')}</optgroup>`).join('');
+    $('msg').remove(); $('app').hidden = false;
+    show(location.hash.slice(1));
+  })();
+})();
+</script>
+</body>
+</html>
